@@ -1,0 +1,158 @@
+{
+  "pallets/flask": {
+    "revision": "49943b5a94413a530761350f04e896f76e8d620e",
+    "summary": {
+      "files_checked": 237,
+      "skipped": 5,
+      "passed": 212,
+      "violations": 20,
+      "walk_errors": 0
+    },
+    "ms": {
+      "rust_cached": [
+        13.5,
+        13.352,
+        14.427,
+        12.852,
+        15.04
+      ],
+      "blood_cached": [
+        4.343,
+        4.192,
+        4.672,
+        4.809,
+        4.67
+      ]
+    }
+  },
+  "facebook/react": {
+    "revision": "0572957be4b113c763d7345f58ccfa79de80bc0e",
+    "summary": {
+      "files_checked": 7353,
+      "skipped": 47,
+      "passed": 6883,
+      "violations": 423,
+      "walk_errors": 0
+    },
+    "ms": {
+      "rust_cached": [
+        319.409,
+        317.088,
+        310.078,
+        318.355,
+        318.306
+      ],
+      "blood_cached": [
+        44.618,
+        41.497,
+        44.988,
+        44.975,
+        44.269
+      ]
+    }
+  },
+  "astral-sh/ruff": {
+    "revision": "3c69e56f0b85d43579a2737c0bf00c62d9f86a3d",
+    "summary": {
+      "files_checked": 9557,
+      "skipped": 18,
+      "passed": 8605,
+      "violations": 934,
+      "walk_errors": 0
+    },
+    "ms": {
+      "rust_cached": [
+        389.707,
+        387.82,
+        396.625,
+        388.547,
+        389.744
+      ],
+      "blood_cached": [
+        55.805,
+        52.543,
+        57.592,
+        56.719,
+        56.863
+      ]
+    }
+  },
+  "PrefectHQ/prefect": {
+    "revision": "ce92d65ccc3f6abea0b0893897134230913ddc20",
+    "summary": {
+      "files_checked": 5569,
+      "skipped": 336,
+      "passed": 4696,
+      "violations": 537,
+      "walk_errors": 0
+    },
+    "ms": {
+      "rust_cached": [
+        222.092,
+        227.921,
+        216.747,
+        214.906,
+        224.734
+      ],
+      "blood_cached": [
+        41.299,
+        39.587,
+        43.369,
+        40.05,
+        41.626
+      ]
+    }
+  },
+  "python/cpython": {
+    "revision": "083a1bfcfcf24b1467fcf45fa477f6d833af2656",
+    "summary": {
+      "files_checked": 5692,
+      "skipped": 145,
+      "passed": 4160,
+      "violations": 1387,
+      "walk_errors": 0
+    },
+    "ms": {
+      "rust_cached": [
+        211.842,
+        210.549,
+        202.313,
+        205.638,
+        203.992
+      ],
+      "blood_cached": [
+        34.595,
+        31.805,
+        32.917,
+        32.106,
+        32.228
+      ]
+    }
+  },
+  "apache/airflow": {
+    "revision": "575c0792779c532de9dd7a968b52466b4335327c",
+    "summary": {
+      "files_checked": 16195,
+      "skipped": 550,
+      "passed": 14214,
+      "violations": 1431,
+      "walk_errors": 0
+    },
+    "ms": {
+      "rust_cached": [
+        694.219,
+        696.41,
+        689.779,
+        691.492,
+        691.773
+      ],
+      "blood_cached": [
+        134.363,
+        129.891,
+        143.749,
+        130.202,
+        129.982
+      ]
+    }
+  }
+}

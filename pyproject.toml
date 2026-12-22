@@ -1,0 +1,4 @@
+[build-system]
+requires = ["wheel>=0.45"]
+build-backend = "wheel_backend"
+backend-path = ["scripts"]
