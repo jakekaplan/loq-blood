@@ -1,0 +1,31 @@
+namespace loq
+
+test "empty files and the last line" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("file", "")?
+        assert inspect("file")? == .Some(Counts {})
+        std.sys.write_text("file", "a\r\nb")?
+        assert inspect("file")? == .Some(Counts { lines: 2, bytes: 4 })
+        std.sys.write_text("file", "a\nb\n")?
+        assert inspect("file")? == .Some(Counts { lines: 2, bytes: 4 })
+    }
+}
+
+test "a NUL byte only marks a file binary in the first buffer" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("bin", [97, 0, 98])?
+        assert inspect("bin")?.is_none()
+        let bytes: Vec<u8> = []
+        for _ in 0..8192u64 { bytes.push(255) }
+        bytes.push(0)
+        std.sys.Fs.write("large", bytes)?
+        assert inspect("large")? == .Some(Counts { lines: 1, bytes: 8193 })
+    }
+}
+
+test "token estimates round bytes up in groups of four" (seed: u64, mut tape: std.Tape) {
+    let bytes = tape.pick(1000000)
+    let tokens = Counts { bytes }.tokens()
+    assert tokens * 4 >= bytes
+    assert tokens * 4 - bytes < 4
+}

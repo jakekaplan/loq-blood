@@ -1,0 +1,142 @@
+namespace loq
+
+pub struct Problem { message: str }
+
+@derive(Copy, Eq)
+pub enum Metric { Lines, Tokens }
+
+@derive(Copy)
+pub struct Limit { metric: Metric, max: u64 }
+
+pub struct Rule { paths: Vec<str>, limit: Limit }
+pub struct Decision { limit: Limit, source: str }
+
+pub struct Config {
+    root: str,
+    fallback: Option<Limit> = .Some(Limit { metric: .Lines, max: 500 }),
+    rules: Vec<Rule> = [],
+    exclude: Vec<str> = [],
+    gitignore: bool = true,
+    guidance: Option<str> = .None,
+}
+
+/// A path can match several rules. The last rule wins, and its first
+/// matching pattern is the one we show in the report.
+pub fn Config.decide(cfg: Config, path: str) -> Option<Decision> {
+    let i = cfg.rules.len()
+    while i > 0 {
+        i -= 1
+        let rule = cfg.rules[i]
+        for pattern in rule.paths {
+            if walk.glob_at(pattern, 0, path, 0, .Sensitive) {
+                return .Some(Decision { limit: rule.limit, source: pattern.clone() })
+            }
+        }
+    }
+    if cfg.fallback is .Some(limit) {
+        return .Some(Decision { limit, source: "default" })
+    }
+    .None
+}
+
+pub fn Config.excludes(cfg: Config, path: str) -> bool {
+    for pattern in cfg.exclude {
+        if walk.glob_at(pattern, 0, path, 0, .Sensitive) { return true }
+    }
+    false
+}
+
+priv fn keys(table: toml.Value, allowed: Vec<str>) fails { Problem } {
+    let .Table { entries } = table else { fail Problem { message: "expected a table" } }
+    for e in entries {
+        if !allowed.contains(e.key) { fail Problem { message: "unknown key '${e.key}'" } }
+    }
+}
+
+priv fn strings(value: toml.Value, key: str) -> Vec<str> fails { Problem } {
+    let .Array { items } = value else { fail Problem { message: "$key must be an array" } }
+    let result: Vec<str> = []
+    for item in items {
+        let .Str { v } = item else { fail Problem { message: "$key expects strings" } }
+        result.push(v.clone())
+    }
+    result
+}
+
+priv fn budget(table: toml.Value, key: str) -> Option<u64> fails { Problem } {
+    if table.get(key).is_none() { return .None }
+    if table.get_int(key) is .Some(n) {
+        if n >= 0 { return .Some(n.to_u64()) }
+    }
+    fail Problem { message: "$key must be a non-negative integer" }
+}
+
+priv fn limit_for(table: toml.Value, prefix: str) -> Option<Limit> fails { Problem } {
+    let lines = budget(table, "${prefix}max_lines")?
+    let tokens = budget(table, "${prefix}max_tokens")?
+    if lines is .Some(n) {
+        if tokens.is_some() {
+            fail Problem { message: "set only one of ${prefix}max_lines or ${prefix}max_tokens" }
+        }
+        return .Some(Limit { metric: .Lines, max: n })
+    }
+    if tokens is .Some(n) { return .Some(Limit { metric: .Tokens, max: n }) }
+    .None
+}
+
+priv fn parse_rule(table: toml.Value) -> Rule fails { Problem } {
+    keys(table, ["path", "max_lines", "max_tokens"])?
+    let .Some(path) = table.get("path") else { fail Problem { message: "rule is missing path" } }
+    let paths: Vec<str> = match path {
+        .Str { v } => [v.clone()],
+        _ => strings(path, "path")?,
+    }
+    let .Some(limit) = limit_for(table, "")? else {
+        fail Problem { message: "rule must set max_lines or max_tokens" }
+    }
+    Rule { paths, limit }
+}
+
+pub fn parse_config(root: str, text: str) -> Config fails { Problem } {
+    let table = try { toml.parse(text)? } catch {
+        toml.Error { line, col, msg, .. } => fail Problem { message: "$line:$col: $msg" }
+    }
+    keys(table, ["default_max_lines", "default_max_tokens", "exclude",
+                 "respect_gitignore", "fix_guidance", "rules"])?
+    // An existing config with no default only checks files covered by a rule.
+    let cfg = Config { root: root.clone(), fallback: limit_for(table, "default_")? }
+    if table.get("exclude") is .Some(value) { cfg.exclude = strings(value, "exclude")? }
+    if table.get("respect_gitignore") is .Some(value) {
+        let .Bool { v } = value else { fail Problem { message: "respect_gitignore expects a boolean" } }
+        cfg.gitignore = v
+    }
+    if table.get("fix_guidance") is .Some(value) {
+        let .Str { v } = value else { fail Problem { message: "fix_guidance expects text" } }
+        cfg.guidance = .Some(v.clone())
+    }
+    if table.get("rules") is .Some(value) {
+        let .Array { items } = value else { fail Problem { message: "rules expects an array" } }
+        for item in items { cfg.rules.push(parse_rule(item)?) }
+    }
+    move cfg
+}
+
+pub fn discover(start: str) -> Config needs { std.sys.Fs } fails { Problem } {
+    let dir = start.clone()
+    loop {
+        let path = std.path.join(dir, "loq.toml")
+        if std.sys.Fs.exists(path) ?? false {
+            let text = try { std.sys.Fs.read_text(path)? } catch {
+                std.Malformed { .. } => fail Problem { message: "$path is not UTF-8" },
+                std.sys.IoError { .. } => fail Problem { message: "cannot read $path" },
+            }
+            return try { parse_config(dir, text)? } catch {
+                Problem { message } => fail Problem { message: "$path: $message" }
+            }
+        }
+        let parent = std.path.parent(dir) ?? ""
+        if parent.is_empty() || parent == dir { break }
+        dir = move parent
+    }
+    Config { root: start.clone() }
+}

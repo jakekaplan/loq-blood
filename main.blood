@@ -1,0 +1,116 @@
+namespace loq
+
+pub const VERSION: str = "0.1.0"
+
+@derive(cli.Command)
+pub struct Check {
+    @cli.Command(short: "v", help: "Show matched rules and skipped paths")
+    verbose: bool,
+    @cli.Command(help: "Choose text or json", default: "text")
+    output_format: str,
+    @cli.Command(help: "Read files directly (currently the default)")
+    no_cache: bool,
+    @cli.Command(help: "Check staged paths across the Git repository")
+    staged: bool,
+    @cli.Command(help: "Check paths changed relative to a Git ref")
+    diff: Option<str>,
+    @cli.Command(positional: true, help: "Paths to check, or - for paths on stdin")
+    paths: Vec<str>,
+}
+
+priv fn operands(args: Check) -> Vec<str> needs { std.sys.Fs, std.sys.Stdio } fails { Problem, std.sys.IoError } {
+    if args.paths.is_empty() { return ["."] }
+    let paths: Vec<str> = []
+    let missing: Vec<str> = []
+    for path in args.paths {
+        if path == "-" { continue }
+        if std.sys.Fs.exists(path)? { paths.push(path.clone()) }
+        else { missing.push(path.clone()) }
+    }
+    if !missing.is_empty() {
+        let list = std.text.join(missing, ", ")
+        fail Problem { message: "path not found: $list" }
+    }
+    if args.paths.contains("-") {
+        let buf = std.bytes.Bytes.new()
+        while std.sys.Stdio.read_in(mut buf)? > 0 {}
+        let text = try { buf.to_str()? } catch {
+            std.Malformed { .. } => fail Problem { message: "stdin must be UTF-8" }
+        }
+        for line in text.lines() {
+            if !line.is_empty() { paths.push(line.clone()) }
+        }
+    }
+    move paths
+}
+
+pub fn run(args: Check) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Env }
+    fails { Problem, std.sys.IoError } {
+    if args.output_format != "text" && args.output_format != "json" {
+        fail Problem { message: "--output-format must be text or json" }
+    }
+    let cwd = std.sys.Fs.resolve(".")?
+    let inputs = if args.staged || args.diff.is_some() {
+        if args.staged && args.diff.is_some() {
+            fail Problem { message: "--staged and --diff cannot be combined" }
+        }
+        if !args.paths.is_empty() {
+            fail Problem { message: "Git options cannot be combined with paths or stdin" }
+        }
+        git_inputs(cwd, args.diff)?
+    } else {
+        Inputs { root: cwd.clone(), paths: operands(args)? }
+    }
+    let cfg = discover(inputs.root)?
+    let report = scan(cfg, cwd, inputs.paths)
+    let status: u8 = if report.violations.is_empty() { 0 } else { 1 }
+    let output = if args.output_format == "json" {
+        render_json(mut report)
+    } else {
+        let color = std.sys.Stdio.is_tty(1) && std.sys.Env.var("NO_COLOR").is_none()
+        render_text(mut report, TextOptions { verbose: args.verbose, color })
+    }
+    std.sys.Stdio.write_out(output)?
+    status
+}
+
+/// Accept the explicit "check" and the default invocation. After "--" even
+/// a dash is a filename, so it must never trigger a read from stdin.
+pub fn arguments(argv: Vec<str>) -> Vec<str> {
+    let args: Vec<str> = []
+    let command = true
+    let literal = false
+    for arg in argv {
+        if command && arg == "check" {
+            command = false
+            continue
+        }
+        if arg != "-v" && arg != "--verbose" { command = false }
+        if literal && arg == "-" {
+            args.push("./-")
+        } else {
+            args.push(arg.clone())
+        }
+        if arg == "--" { literal = true }
+    }
+    move args
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process } {
+    let args = arguments(std.os.args())
+    try {
+        let parsed = cli.parse_versioned<Check>("loq check", VERSION, args)?
+        run(parsed)?
+    } catch {
+        Problem { message } => {
+            std.sys.Stdio.eprintln("error: $message")
+            2
+        },
+        std.sys.IoError { path, .. } => {
+            std.sys.Stdio.eprintln("error: I/O failure for $path")
+            2
+        },
+        u => cli.report(move u),
+    }
+}

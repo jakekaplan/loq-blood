@@ -1,0 +1,39 @@
+namespace loq
+
+test "global verbose and literal dash" {
+    let args = arguments(["-v", "check", "--", "-"])
+    assert args.len() == 3
+    assert args[0] == "-v"
+    assert args[2] == "./-"
+}
+
+test "full check reads stdin and reports missing files without failing the scan" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test } {
+        std.sys.Env.Test.push_arg("check")
+        std.sys.Env.Test.push_arg("-")
+        std.sys.Stdio.Capture.feed_text("some file\n\nabsent\n")
+        std.sys.write_text("some file", "one\n")?
+        assert main() == 0
+        assert std.sys.Stdio.Capture.stdout_text()? == "⚠ absent  file not found\n✔ 1 file ok\n"
+    }
+}
+
+test "missing explicit inputs fail before scanning" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test } {
+        std.sys.Env.Test.push_arg("check")
+        std.sys.Env.Test.push_arg("typo.rs")
+        assert main() == 2
+        assert std.sys.Stdio.Capture.stderr_text()? == "error: path not found: typo.rs\n"
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+    }
+}
+
+test "git selection cannot include stdin" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test } {
+        std.sys.Env.Test.push_arg("check")
+        std.sys.Env.Test.push_arg("--staged")
+        std.sys.Env.Test.push_arg("-")
+        assert main() == 2
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("cannot be combined")
+    }
+}

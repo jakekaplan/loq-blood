@@ -1,0 +1,128 @@
+namespace loq
+
+@derive(Copy)
+pub struct TextOptions { verbose: bool = false, color: bool = false }
+
+priv fn number(n: u64) -> str {
+    let digits = "$n"
+    let out = ""
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { out.push("_") }
+        out.push(digits[i..i + 1])
+    }
+    move out
+}
+
+priv fn write_violation(mut out: str, v: Violation, options: TextOptions) {
+    let color = options.color
+    let tokens = v.limit.metric == .Tokens
+    let n = number(v.actual)
+    let value = if tokens { "~$n" } else { n }
+    if color { out.push("\x1b[1;31m") }
+    out.push("✖ ")
+    std.text.push_pad_start(mut out, value, 6, std.text.Char(' '))
+    if color { out.push("\x1b[0m") }
+    if tokens { out.push(" tokens") }
+    out.push(" > ")
+    if color { out.push("\x1b[32m") }
+    std.text.push_pad_end(mut out, number(v.limit.max), 6, std.text.Char(' '))
+    if color { out.push("\x1b[0m") }
+    out.push(" ${v.path}\n")
+    if options.verbose {
+        let key = if tokens { "max-tokens" } else { "max-lines" }
+        let source = if v.rule == "default" { "default" } else { "match: ${v.rule}" }
+        out.push("                  └─ rule: $key=${v.limit.max} ($source)\n")
+    }
+}
+
+pub fn render_text(mut report: Report, options: TextOptions) -> str {
+    let color = options.color
+    report.violations.sort_by { a, b =>
+        match (a.actual - a.limit.max).cmp(b.actual - b.limit.max) {
+            .Equal => a.path.cmp(b.path),
+            order => order,
+        }
+    }
+    let out = ""
+    for w in report.warnings {
+        if w.reason == "missing" {
+            out.push("⚠ ${w.path}  file not found\n")
+        } else if options.verbose {
+            let text = if w.reason == "binary" { "binary file skipped" } else { "unreadable: ${w.detail}" }
+            out.push("⚠ ${w.path}  $text\n")
+        }
+    }
+    for v in report.violations { write_violation(mut out, v, options) }
+    let count = report.violations.len()
+    if count > 0 {
+        let word = if count == 1 { "violation" } else { "violations" }
+        if color { out.push("\x1b[31m") }
+        out.push("$count $word")
+        if color { out.push("\x1b[0m") }
+        out.push("\n")
+        if report.guidance is .Some(message) {
+            out.push("\n$message")
+            if !message.ends_with("\n") { out.push("\n") }
+        }
+    } else {
+        let word = if report.passed == 1 { "file" } else { "files" }
+        let mark = if color { "\x1b[32m✔\x1b[0m" } else { "✔" }
+        out.push("$mark ${number(report.passed)} $word ok\n")
+    }
+    let errors = report.errors.len()
+    if errors > 0 {
+        if options.verbose {
+            out.push("Skipped paths ($errors):\n")
+            for path in report.errors { out.push("  $path\n") }
+        } else {
+            out.push("Note: $errors path(s) skipped due to errors. Use --verbose for details.\n")
+        }
+    }
+    move out
+}
+
+priv fn json_violation(mut w: std.json.Writer, v: Violation) {
+    let tokens = v.limit.metric == .Tokens
+    let metric = if tokens { "tokens" } else { "lines" }
+    w.field_str("path", v.path)
+    w.field_str("metric", metric)
+    w.field_bool("approximate", tokens)
+    w.field_u64(metric, v.actual)
+    w.field_u64("max_$metric", v.limit.max)
+    w.field_str("rule", v.rule)
+}
+
+pub fn render_json(mut report: Report) -> str {
+    report.violations.sort_by { a, b => a.path.cmp(b.path) }
+    let w = std.json.Writer.new()
+    w.object { mut obj =>
+        obj.field_str("version", VERSION)
+        obj.field_array("violations") { mut array =>
+            for v in report.violations {
+                array.object { mut item => json_violation(mut item, v) }
+            }
+        }
+        obj.field_array("skip_warnings") { mut array =>
+            for warning in report.warnings {
+                array.object { mut item =>
+                    item.field_str("path", warning.path)
+                    item.field_str("reason", warning.reason)
+                    if !warning.detail.is_empty() { item.field_str("detail", warning.detail) }
+                }
+            }
+        }
+        obj.field("walk_errors", report.errors)
+        obj.field_object("summary") { mut summary =>
+            summary.field_u64("files_checked", report.total())
+            summary.field_u64("skipped", report.skipped)
+            summary.field_u64("passed", report.passed)
+            summary.field_u64("violations", report.violations.len())
+            summary.field_u64("walk_errors", report.errors.len())
+        }
+        if report.guidance is .Some(text) { obj.field_str("fix_guidance", text) }
+    }
+    let raw = std.json.Writer.finish(move w)
+    let pretty = std.json.format_pretty(raw) ?? raw
+    pretty.push("\n")
+    move pretty
+}

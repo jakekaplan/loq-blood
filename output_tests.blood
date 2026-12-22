@@ -1,0 +1,20 @@
+namespace loq
+
+test "format both metrics with grouped digits and valid JSON" {
+    let report = Report { violations: [
+        Violation { path: "code.rs", rule: "default", actual: 1200, limit: Limit { metric: .Lines, max: 500 } },
+        Violation { path: "a\"x", rule: "*.md", actual: 5, limit: Limit { metric: .Tokens, max: 4 } },
+    ] }
+    let text = render_text(mut report, TextOptions {})
+    assert text == "✖     ~5 tokens > 4      a\"x\n✖  1_200 > 500    code.rs\n2 violations\n"
+    let json = render_json(mut report)
+    assert std.json.Cursor.new(json).field("summary")?.field("violations")?.as_u64()? == 2
+    assert !json.contains("fix_guidance")
+}
+
+test "terminal color is optional" {
+    let report = Report { passed: 1000 }
+    assert render_text(mut report, TextOptions {}) == "✔ 1_000 files ok\n"
+    let colored = render_text(mut report, TextOptions { color: true })
+    assert colored == "\x1b[32m✔\x1b[0m 1_000 files ok\n"
+}

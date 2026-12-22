@@ -1,0 +1,49 @@
+namespace loq
+
+pub struct Inputs { root: str, paths: Vec<str> }
+
+priv fn git(cwd: str, args: Vec<str>, flag: str) -> str needs { std.sys.Process } fails { Problem } {
+    let cmd = std.sys.command("git")
+    cmd.cwd = cwd.clone()
+    cmd.args = args.clone()
+    cmd.stdout = .Capture
+    cmd.stderr = .Capture
+    let result = try { std.sys.Process.run_status(cmd)? } catch {
+        std.sys.IoError { kind: .NotFound, .. } => fail Problem { message: "$flag requires git, but git is not available" },
+        std.sys.IoError { .. } => fail Problem { message: "failed to run git" },
+    }
+    if result.status is .Code { code } {
+        if code == 0 { return result.stdout }
+    }
+    if args[0] == "rev-parse" {
+        fail Problem { message: "$flag requires a git repository (run inside a repo)" }
+    }
+    fail Problem { message: "git diff failed: ${result.stderr.trim()}" }
+}
+
+/// Git selects the paths. Like Rust loq, read the current working tree
+/// contents, even for paths selected from the staged diff.
+pub fn git_inputs(cwd: str, reference: Option<str>) -> Inputs
+    needs { std.sys.Process, std.sys.Fs } fails { Problem } {
+    let flag = if reference.is_some() { "--diff" } else { "--staged" }
+    let top = git(cwd, ["rev-parse", "--show-toplevel"], flag)?
+    let root = top.strip_suffix("\n") ?? top
+    if root.is_empty() { fail Problem { message: "failed to determine git repository root" } }
+    let args: Vec<str> = ["-c", "diff.relative=false", "diff", "--no-ext-diff", "--name-only", "-z", "--diff-filter=d"]
+    if reference is .Some(rev) {
+        if rev.starts_with("-") || rev.is_empty() { fail Problem { message: "invalid git ref" } }
+        args.push(rev.clone())
+    } else {
+        args.push("--cached")
+    }
+    args.push("--")
+    let output = git(root, args, flag)?
+    let paths: Vec<str> = []
+    for name in output.split("\x00") {
+        if name.is_empty() { continue }
+        let path = std.path.join(root, name)
+        let kind = try { std.sys.Fs.stat(path)?.kind } catch { std.sys.IoError { .. } => continue }
+        if kind is .File { paths.push(move path) }
+    }
+    Inputs { root, paths }
+}
