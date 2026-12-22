@@ -47,10 +47,10 @@ pub fn Config.excludes(cfg: Config, path: str) -> bool {
     false
 }
 
-priv fn keys(table: toml.Value, allowed: Vec<str>) fails { Problem } {
+priv fn keys(table: toml.Value, allowed: Vec<str>, source: str) fails { Problem } {
     let .Table { entries } = table else { fail Problem { message: "expected a table" } }
     for e in entries {
-        if !allowed.contains(e.key) { fail key_error(e.key, allowed) }
+        if !allowed.contains(e.key) { fail key_error(e.key, allowed, source) }
     }
 }
 
@@ -85,8 +85,8 @@ priv fn limit_for(table: toml.Value, prefix: str) -> Option<Limit> fails { Probl
     .None
 }
 
-priv fn parse_rule(table: toml.Value) -> Rule fails { Problem } {
-    keys(table, ["path", "max_lines", "max_tokens"])?
+priv fn parse_rule(table: toml.Value, source: str) -> Rule fails { Problem } {
+    keys(table, ["path", "max_lines", "max_tokens"], source)?
     let .Some(path) = table.get("path") else { fail Problem { message: "rule is missing path" } }
     let paths: Vec<str> = match path {
         .Str { v } => [v.clone()],
@@ -104,7 +104,7 @@ pub fn parse_config(root: str, text: str) -> Config fails { Problem } {
         toml.Error { line, col, msg, .. } => fail Problem { message: "failed to parse loq.toml at $line:$col: $msg" }
     }
     keys(table, ["default_max_lines", "default_max_tokens", "exclude",
-                 "respect_gitignore", "fix_guidance", "rules"])?
+                 "respect_gitignore", "fix_guidance", "rules"], text)?
     // An existing config with no default only checks files covered by a rule.
     let cfg = Config { root: root.clone(), fallback: limit_for(table, "default_")? }
     cfg.source = .Some(text.clone())
@@ -120,7 +120,7 @@ pub fn parse_config(root: str, text: str) -> Config fails { Problem } {
     }
     if table.get("rules") is .Some(value) {
         let .Array { items } = value else { fail Problem { message: "rules expects an array" } }
-        for item in items { cfg.rules.push(parse_rule(item)?) }
+        for item in items { cfg.rules.push(parse_rule(item, text)?) }
     }
     move cfg
 }

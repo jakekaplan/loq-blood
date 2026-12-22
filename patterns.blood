@@ -29,28 +29,61 @@ pub fn literal_path(pattern: str) -> Option<str> {
 
 pub fn validate_pattern(pattern: str) fails { Problem } {
     let in_class = false
-    let content = false
+    let allow_negation = false
+    let has_start = false
+    let start = std.text.Char(0u32)
+    let range = false
     let escaped = false
-    let group = false
+    let groups = 0u64
     for c in pattern.chars() {
-        if escaped { escaped = false; content = true; continue }
-        if c == '\\' { escaped = true; continue }
         if in_class {
-            if c == ']' && content { in_class = false }
-            content = true
+            // After an optional negation, a leading ']' or '-' is literal.
+            let negate = allow_negation && (c == '!' || c == '^')
+            allow_negation = false
+            if negate { continue }
+            if c == ']' && has_start {
+                in_class = false
+            } else if range {
+                if c < start { fail Problem { message: "invalid glob '$pattern': reversed range" } }
+                range = false
+            } else if c == '-' && has_start {
+                range = true
+            } else {
+                has_start = true
+                start = std.text.Char(c)
+            }
+        } else if escaped {
+            escaped = false
+        } else if c == '\\' {
+            escaped = true
         } else if c == '[' {
             in_class = true
-            content = false
-        } else if c == '{' || c == '}' {
-            if group == (c == '{') { fail Problem { message: "invalid glob '$pattern'" } }
-            group = !group
+            allow_negation = true
+            has_start = false
+            range = false
+        } else if c == '{' {
+            groups += 1
+        } else if c == '}' {
+            if groups == 0 { fail Problem { message: "invalid glob '$pattern'" } }
+            groups -= 1
         }
     }
-    if escaped || in_class || group { fail Problem { message: "invalid glob '$pattern'" } }
+    if escaped || in_class || groups != 0 { fail Problem { message: "invalid glob '$pattern'" } }
 }
 
-pub fn key_error(key: str, allowed: Vec<str>) -> Problem {
+pub fn key_error(key: str, allowed: Vec<str>, source: str) -> Problem {
     let message = "unknown key '$key'"
+    let row = 0u64
+    for line in source.lines() {
+        row += 1
+        let trimmed = std.text.trim_start(line)
+        let rest = trimmed.strip_prefix(key) ?? ""
+        if std.text.trim_start(rest).starts_with("=") {
+            let col = line.len() - trimmed.len() + 1
+            message = "$row:$col - $message"
+            break
+        }
+    }
     let best: u64 = 4
     let suggestion = ""
     for name in allowed {

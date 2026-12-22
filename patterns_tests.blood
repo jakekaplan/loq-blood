@@ -13,7 +13,19 @@ test "escaped paths round trip including literal glob classes" {
 }
 
 test "a typo has a suggestion and a broken pattern fails" {
-    let error = key_error("defualt_max_lines", ["default_max_lines", "default_max_tokens"])
+    let error = key_error("defualt_max_lines", ["default_max_lines", "default_max_tokens"],
+                          "# comment\n  defualt_max_lines = 3")
+    assert error.message.starts_with("2:3 - unknown key")
     assert error.message.contains("did you mean 'default_max_lines'")
+    assert key_error("nonsense", ["max_lines"], "").message == "unknown key 'nonsense'"
     assert (try parse_config(".", "exclude = ['[']")).is_err()
+}
+
+test "invalid ranges, empty negations and nested alternates" {
+    for pattern in ["[!]", "[^]", "[z-a]", "[z-0-9]", "{a,{b,c}", "a}", "abc\\"] {
+        assert (try validate_pattern(pattern)).is_err()
+    }
+    for pattern in ["[]]", "[[]", "[-x]", "[x-]", "[!0-9]", "a/{b,{c,d}}", "[\\]"] {
+        validate_pattern(pattern)?
+    }
 }
