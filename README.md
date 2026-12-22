@@ -84,6 +84,10 @@ blood lint
 
 ## Compare with Rust
 
+See the [repository benchmarks](benchmarks/README.md) for timings on Flask,
+React, Ruff, Prefect, CPython and Airflow. They include a four-worker Blood
+experiment, a one-worker Rayon control and repeat scans with Rust's cache.
+
 The scripts expect the Rust checkout at `../loq`. Build the reference under
 the ignored `.blood` directory to keep build outputs separate.
 

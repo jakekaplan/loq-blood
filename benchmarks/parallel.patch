@@ -1,0 +1,101 @@
+--- a/main.blood
++++ b/main.blood
+@@ -45,7 +45,7 @@
+ }
+
+ pub fn run(args: Check) -> u8
+-    needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Env }
++    needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Env, std.tasks.Tasks }
+     fails { Problem, std.sys.IoError } {
+     if args.output_format != "text" && args.output_format != "json" {
+         fail Problem { message: "--output-format must be text or json" }
+@@ -101,7 +101,7 @@
+     let args = arguments(std.os.args())
+     try {
+         let parsed = cli.parse_versioned<Check>("loq check", VERSION, args)?
+-        run(parsed)?
++        provide { std.tasks.PoolTasks } { run(parsed)? }
+     } catch {
+         Problem { message } => {
+             std.sys.Stdio.eprintln("error: $message")
+--- a/scan.blood
++++ b/scan.blood
+@@ -63,11 +63,34 @@
+     }
+ }
+
++/// Experiment: distribute files round-robin. Workers own their reports and
++/// only read shared paths and config. Merge once, then sort as usual.
++priv fn inspect_all(mut report: Report, cfg: Config, cwd: str, files: Vec<str>)
++    needs { std.sys.Fs, std.tasks.Tasks } {
++    let workers: u64 = 4
++    let parts = std.tasks.run_workers<Report>(workers) { worker =>
++        let part = Report {}
++        let i = worker
++        while i < files.len() {
++            check_file(mut part, cfg, cwd, files[i])
++            i += workers
++        }
++        move part
++    }
++    for part in move parts {
++        report.passed += part.passed
++        report.skipped += part.skipped
++        report.violations.append_move(move part.violations)
++        report.warnings.append_move(move part.warnings)
++    }
++}
++
+ /// Resolve explicit operands separately so naming a file bypasses .gitignore.
+ /// Both paths through the scanner still apply the project's exclude patterns.
+-pub fn scan(cfg: Config, cwd: str, paths: Vec<str>) -> Report needs { std.sys.Fs } {
++pub fn scan(cfg: Config, cwd: str, paths: Vec<str>) -> Report needs { std.sys.Fs, std.tasks.Tasks } {
+     let report = Report {}
+     let dirs: Vec<str> = []
++    let files: Vec<str> = []
+     let seen: Set<str> = Set.new()
+     for raw in paths {
+         let name = std.path.file_name(raw) ?? ""
+@@ -79,7 +102,7 @@
+         if kind is .Dir {
+             dirs.push(move path)
+         } else if kind is .File && seen.insert(path.clone()) {
+-            check_file(mut report, cfg, cwd, path)
++            files.push(move path)
+         }
+     }
+     if !dirs.is_empty() {
+@@ -90,11 +113,12 @@
+         let walker = walk.Walk.new(opts)
+         while walker.next() is .Some(entry) {
+             if entry.kind is .File && !reserved(entry.name) && seen.insert(entry.path.clone()) {
+-                check_file(mut report, cfg, cwd, entry.path)
++                files.push(entry.path.clone())
+             }
+         }
+         for path in walker.all_errors() { report.errors.push(path.clone()) }
+     }
++    inspect_all(mut report, cfg, cwd, files)
+     if !report.violations.is_empty() { report.guidance = cfg.guidance.clone() }
+     report.warnings.sort_by { a, b => a.path.cmp(b.path) }
+     report.errors.sort()
+--- a/scan_tests.blood
++++ b/scan_tests.blood
+@@ -1,7 +1,7 @@
+ namespace loq
+
+ test "hidden files, gitignore, duplicate paths and explicit excludes" {
+-    provide { std.sys.MemFs } {
++    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
+         std.sys.Fs.make_dir_all("/app/src")?
+         std.sys.write_text("/app/loq.toml", "default_max_lines = 1\nexclude = ['src/skip']")?
+         std.sys.write_text("/app/.gitignore", "ignored\n")?
+@@ -19,7 +19,7 @@
+ }
+
+ test "root-relative rules, local display paths and binary skips" {
+-    provide { std.sys.MemFs } {
++    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
+         std.sys.Fs.make_dir_all("/app/doc")?
+         std.sys.write_text("/app/doc/x", "hello")?
+         std.sys.Fs.write("/app/doc/bin", [0])?
