@@ -18,3 +18,63 @@ test "terminal color is optional" {
     let colored = render_text(mut report, TextOptions { color: true })
     assert colored == "\x1b[32m✔\x1b[0m 1_000 files ok\n"
 }
+
+test "group numbers from the right" {
+    for (value, expected) in [(0u64, "0"), (42u64, "42"), (999u64, "999"),
+                              (1000u64, "1_000"), (1234567u64, "1_234_567")] {
+        assert number(value) == expected
+    }
+}
+
+test "text warnings, verbose details and skipped path notes" {
+    let report = Report { passed: 1, skipped: 3, errors: ["private"], warnings: [
+        Warning { path: "a", reason: "binary" },
+        Warning { path: "b", reason: "missing" },
+        Warning { path: "c", reason: "unreadable", detail: "permission denied" },
+    ] }
+    let plain = render_text(mut report, TextOptions {})
+    assert plain.starts_with("⚠ b  file not found\n✔ 1 file ok\n")
+    assert plain.contains("1 path(s) skipped")
+    assert !plain.contains("binary")
+    assert !plain.contains("permission denied")
+    let detail = render_text(mut report, TextOptions { verbose: true })
+    assert detail.contains("⚠ a  binary file skipped")
+    assert detail.contains("⚠ c  unreadable: permission denied")
+    assert detail.ends_with("Skipped paths (1):\n  private\n")
+    let json = render_json(mut report)
+    assert json.contains("\"files_checked\": 4")
+    assert json.contains("\"skipped\": 3")
+    assert json.contains("\"detail\": \"permission denied\"")
+    assert json.contains("\"walk_errors\": 1")
+}
+
+test "sort text by overage, JSON by path, and emit each metric with its rule" {
+    let report = Report { guidance: .Some("first\nsecond\n"), violations: [
+        Violation { path: "a", rule: "default", actual: 12, limit: Limit { metric: .Lines, max: 7 } },
+        Violation { path: "z", rule: "*", actual: 12, limit: Limit { metric: .Tokens, max: 11 } },
+    ] }
+    let detail = render_text(mut report, TextOptions { verbose: true })
+    assert report.violations[0].path == "z"
+    assert detail.contains("rule: max-lines=7 (default)")
+    assert detail.contains("rule: max-tokens=11 (match: *)")
+    assert detail.ends_with("2 violations\n\nfirst\nsecond\n")
+    let json = render_json(mut report)
+    assert report.violations[0].path == "a"
+    assert json.contains("\"approximate\": true")
+    assert json.contains("\"approximate\": false")
+    assert json.contains("\"tokens\": 12")
+    assert json.contains("\"max_tokens\": 11")
+    assert json.contains("\"max_lines\": 7")
+    assert std.json.Cursor.new(json).field("fix_guidance")?.as_str()? == "first\nsecond\n"
+}
+
+test "guidance receives exactly one final newline" {
+    for text in ["tip", "tip\n", "extra\ntip", "extra\ntip\n"] {
+        let report = Report { guidance: .Some(text.clone()), violations: [
+            Violation { path: "f", rule: "default", actual: 6, limit: Limit { metric: .Lines, max: 5 } },
+        ] }
+        let result = render_text(mut report, TextOptions {})
+        assert result.contains("1 violation\n\n")
+        assert result.ends_with("tip\n")
+    }
+}

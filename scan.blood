@@ -1,12 +1,6 @@
 namespace loq
 
-pub struct Violation {
-    path: str,
-    actual: u64,
-    limit: Limit,
-    rule: str,
-}
-
+pub struct Violation { path: str, actual: u64, limit: Limit, rule: str }
 pub struct Warning { path: str, reason: str, detail: str = "" }
 
 pub struct Report {
@@ -22,81 +16,130 @@ pub fn Report.total(r: Report) -> u64 {
     r.passed + r.skipped + r.violations.len()
 }
 
-priv fn reserved(name: str) -> bool {
-    name == ".git" || name == ".loq_cache" || name == "loq.toml"
+priv struct Update { key: str, entry: Cached }
+priv struct Batch {
+    report: Report = Report {},
+    updates: Vec<Update> = [],
 }
 
-priv fn check_file(mut report: Report, cfg: Config, cwd: str, path: str) needs { std.sys.Fs } {
+priv fn measure(mut batch: Batch, cache: Cache, path: str, key: str, metric: Metric)
+    -> Option<u64> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let info: Option<std.sys.Stat> = .None
+    if cache.enabled {
+        let stat = std.sys.Fs.stat(path)?
+        if cache.lookup(key, stat) is .Some(hit) { return hit.result }
+        info = .Some(stat)
+    }
+    let result: Option<u64> = match inspect(path)? {
+        .None => .None,
+        .Some(counts) => .Some(if metric == .Tokens { counts.tokens() } else { counts.lines }),
+    }
+    if info is .Some(stat) {
+        batch.updates.push(Update { key: key.clone(), entry: stamp(stat, result) })
+    }
+    result
+}
+
+priv fn check_file(mut batch: Batch, cfg: Config, cache: Cache, cwd: str, path: str)
+    needs { std.sys.Fs } {
     let key = std.path.relative(cfg.root, path)
     if cfg.excludes(key) { return }
     let .Some(decision) = cfg.decide(key) else {
-        report.skipped += 1
+        batch.report.skipped += 1
         return
     }
-    let result = try { inspect(path)? } catch {
+    let result = try { measure(mut batch, cache, path, key, decision.limit.metric)? } catch {
         std.sys.IoError { kind, .. } => {
             let display = std.path.relative(cwd, path)
             if kind is .NotFound {
-                report.warnings.push(Warning { path: display, reason: "missing" })
+                batch.report.warnings.push(Warning { path: display, reason: "missing" })
             } else {
-                report.warnings.push(Warning { path: display, reason: "unreadable", detail: "failed to read file" })
+                batch.report.warnings.push(Warning { path: display, reason: "unreadable", detail: "failed to read file" })
             }
-            report.skipped += 1
+            batch.report.skipped += 1
             return
         }
     }
-    let .Some(counts) = result else {
-        report.warnings.push(Warning { path: std.path.relative(cwd, path), reason: "binary" })
-        report.skipped += 1
+    let .Some(actual) = result else {
+        batch.report.warnings.push(Warning { path: std.path.relative(cwd, path), reason: "binary" })
+        batch.report.skipped += 1
         return
     }
-    let actual = match decision.limit.metric {
-        .Lines => counts.lines,
-        .Tokens => counts.tokens(),
-    }
     if actual > decision.limit.max {
-        report.violations.push(Violation {
+        batch.report.violations.push(Violation {
             path: std.path.relative(cwd, path), actual, limit: decision.limit, rule: decision.source,
         })
     } else {
-        report.passed += 1
+        batch.report.passed += 1
     }
 }
 
-/// Resolve explicit operands separately so naming a file bypasses .gitignore.
-/// Both paths through the scanner still apply the project's exclude patterns.
-pub fn scan(cfg: Config, cwd: str, paths: Vec<str>) -> Report needs { std.sys.Fs } {
-    let report = Report {}
-    let dirs: Vec<str> = []
-    let seen: Set<str> = Set.new()
-    for raw in paths {
-        let name = std.path.file_name(raw) ?? ""
-        if reserved(name) { continue }
-        let path = std.sys.Fs.resolve(raw) ?? std.path.normalize(std.path.join(cwd, raw))
-        let kind = try { std.sys.Fs.stat(path)?.kind } catch {
-            std.sys.IoError { .. } => std.sys.FileKind.File
-        }
-        if kind is .Dir {
-            dirs.push(move path)
-        } else if kind is .File && seen.insert(path.clone()) {
-            check_file(mut report, cfg, cwd, path)
-        }
+priv fn inspect_paths(cfg: Config, cwd: str, cache: Cache, paths: [str], start: u64, stride: u64)
+    -> Batch needs { std.sys.Fs } {
+    let batch = Batch {}
+    let i = start
+    while i < paths.len() {
+        check_file(mut batch, cfg, cache, cwd, paths[i])
+        i += stride
     }
-    if !dirs.is_empty() {
-        let opts = walk.Options.new(dirs)
-        opts.hidden = true
-        opts.gitignore = if cfg.gitignore { .Always } else { .Never }
-        opts.ignore = walk.IgnoreOptions { no_ignore_global: true, no_ignore_exclude: true }
-        let walker = walk.Walk.new(opts)
-        while walker.next() is .Some(entry) {
-            if entry.kind is .File && !reserved(entry.name) && seen.insert(entry.path.clone()) {
-                check_file(mut report, cfg, cwd, entry.path)
-            }
-        }
-        for path in walker.all_errors() { report.errors.push(path.clone()) }
-    }
+    move batch
+}
+
+priv fn finish(cfg: Config, move batch: Batch, move errors: Vec<str>) -> Report {
+    let report = move batch.report
     if !report.violations.is_empty() { report.guidance = cfg.guidance.clone() }
     report.warnings.sort_by { a, b => a.path.cmp(b.path) }
+    report.errors = move errors
     report.errors.sort()
     move report
+}
+
+/// Config maintenance always inspects current contents without a cache.
+pub fn scan(cfg: Config, cwd: str, paths: Vec<str>) -> Report needs { std.sys.Fs } {
+    let found = resolve_paths(cwd, paths)
+    let dirs = std.mem.take(mut found.dirs)
+    walk_dirs(mut found, dirs, cfg.gitignore, 0)
+    let empty = Cache { hash: 0, enabled: false }
+    let batch = inspect_paths(cfg, cwd, empty, found.files.items_view(), 0, 1)
+    finish(cfg, move batch, move found.errors)
+}
+
+@derive(Copy)
+pub struct ScanOptions { threads: u64 = 1, cache: bool = true }
+
+/// Each worker borrows the read-only cache and owns its report and updates.
+/// Merge after joining so no file read is serialized behind a shared lock.
+pub fn check_paths(cfg: Config, cwd: str, paths: Vec<str>, options: ScanOptions) -> Report
+    needs { std.sys.Fs, std.tasks.Tasks } {
+    let found = resolve_paths(cwd, paths)
+    if options.threads > 1 {
+        walk_parallel(mut found, cfg.gitignore, options.threads)
+    } else {
+        let dirs = std.mem.take(mut found.dirs)
+        walk_dirs(mut found, dirs, cfg.gitignore, 0)
+    }
+    let cache = if options.cache { load_cache(cfg) } else { Cache { hash: 0, enabled: false } }
+    let files = found.files.items_view()
+    let count = std.num.min(options.threads, files.len())
+    let batch = if count < 2 {
+        inspect_paths(cfg, cwd, cache, files, 0, 1)
+    } else {
+        let parts = std.tasks.run_workers<Batch>(count) { worker =>
+            inspect_paths(cfg, cwd, cache, files, worker, count)
+        }
+        let merged = Batch {}
+        for part in move parts {
+            merged.report.passed += part.report.passed
+            merged.report.skipped += part.report.skipped
+            merged.report.violations.append_move(move part.report.violations)
+            merged.report.warnings.append_move(move part.report.warnings)
+            merged.updates.append_move(move part.updates)
+        }
+        move merged
+    }
+    if !batch.updates.is_empty() {
+        for update in batch.updates { cache.entries.insert(update.key.clone(), update.entry) }
+        save_cache(cfg.root, cache)
+    }
+    finish(cfg, move batch, move found.errors)
 }

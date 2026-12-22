@@ -13,6 +13,7 @@ pub struct Decision { limit: Limit, source: str }
 
 pub struct Config {
     root: str,
+    source: Option<str> = .None,
     fallback: Option<Limit> = .Some(Limit { metric: .Lines, max: 500 }),
     rules: Vec<Rule> = [],
     exclude: Vec<str> = [],
@@ -49,7 +50,7 @@ pub fn Config.excludes(cfg: Config, path: str) -> bool {
 priv fn keys(table: toml.Value, allowed: Vec<str>) fails { Problem } {
     let .Table { entries } = table else { fail Problem { message: "expected a table" } }
     for e in entries {
-        if !allowed.contains(e.key) { fail Problem { message: "unknown key '${e.key}'" } }
+        if !allowed.contains(e.key) { fail key_error(e.key, allowed) }
     }
 }
 
@@ -94,18 +95,21 @@ priv fn parse_rule(table: toml.Value) -> Rule fails { Problem } {
     let .Some(limit) = limit_for(table, "")? else {
         fail Problem { message: "rule must set max_lines or max_tokens" }
     }
+    for pattern in paths { validate_pattern(pattern)? }
     Rule { paths, limit }
 }
 
 pub fn parse_config(root: str, text: str) -> Config fails { Problem } {
     let table = try { toml.parse(text)? } catch {
-        toml.Error { line, col, msg, .. } => fail Problem { message: "$line:$col: $msg" }
+        toml.Error { line, col, msg, .. } => fail Problem { message: "failed to parse loq.toml at $line:$col: $msg" }
     }
     keys(table, ["default_max_lines", "default_max_tokens", "exclude",
                  "respect_gitignore", "fix_guidance", "rules"])?
     // An existing config with no default only checks files covered by a rule.
     let cfg = Config { root: root.clone(), fallback: limit_for(table, "default_")? }
+    cfg.source = .Some(text.clone())
     if table.get("exclude") is .Some(value) { cfg.exclude = strings(value, "exclude")? }
+    for pattern in cfg.exclude { validate_pattern(pattern)? }
     if table.get("respect_gitignore") is .Some(value) {
         let .Bool { v } = value else { fail Problem { message: "respect_gitignore expects a boolean" } }
         cfg.gitignore = v
@@ -125,7 +129,11 @@ pub fn discover(start: str) -> Config needs { std.sys.Fs } fails { Problem } {
     let dir = start.clone()
     loop {
         let path = std.path.join(dir, "loq.toml")
-        if std.sys.Fs.exists(path) ?? false {
+        let file = try { std.sys.Fs.stat(path)?.kind is .File } catch {
+            std.sys.IoError { kind: .NotFound, .. } => false,
+            std.sys.IoError { .. } => fail Problem { message: "cannot inspect $path" },
+        }
+        if file {
             let text = try { std.sys.Fs.read_text(path)? } catch {
                 std.Malformed { .. } => fail Problem { message: "$path is not UTF-8" },
                 std.sys.IoError { .. } => fail Problem { message: "cannot read $path" },

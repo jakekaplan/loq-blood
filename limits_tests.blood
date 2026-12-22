@@ -1,0 +1,133 @@
+namespace loq
+
+test "baseline can remove update and append in one edit without losing comments" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/app/src")?
+        std.sys.write_text("/app/loq.toml", """
+default_max_lines = 1
+[[rules]]
+path = "src/gone"
+max_lines = 5
+[[rules]]
+path = "src/small"
+max_lines = 3 # stay
+[[rules]]
+path = "sibling"
+max_lines = 5
+[[rules]]
+path = "src/doc"
+max_tokens = 2
+""")?
+        std.sys.write_text("/app/src/small", "a\nb")?
+        std.sys.write_text("/app/src/new[é]", "a\nb\nc")?
+        std.sys.write_text("/app/src/doc", "123456789012345")?
+        let summary = manage("/app/src", Request { action: .Baseline })?
+        assert summary.contains("Added 1 file, updated 1 file")
+        let text = std.sys.Fs.read_text("/app/loq.toml")?
+        assert text.contains("max_lines = 2 # stay")
+        assert text.contains("sibling")
+        assert text.contains("max_tokens = 2")
+        assert text.contains("src/new[[]é[]]")
+        assert !text.contains("gone")
+        assert manage("/app/src", Request { action: .Baseline })? == "✔ No changes needed\n"
+    }
+}
+
+test "init never overwrites a config" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/app")?
+        std.sys.write_text("/app/.gitignore", "build")?
+        init_config("/app")?
+        assert std.sys.Fs.read_text("/app/.gitignore")? == "build\n.loq_cache\n"
+        assert (try { init_config("/app")?; false } catch {
+            Problem { .. } => true,
+            std.sys.IoError { .. } => false,
+        })
+    }
+}
+
+test "init respects existing ignores and leaves absent ignore files alone" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/none")?
+        init_config("/none")?
+        assert !std.sys.Fs.exists("/none/.gitignore")?
+        let cfg = discover("/none")?
+        assert cfg.gitignore
+        assert cfg.exclude.is_empty()
+        assert cfg.rules.is_empty()
+        let .Some(limit) = cfg.fallback else { assert false; return }
+        assert limit.max == 500
+        for (dir, initial, expected) in [
+            ("/empty", "", ".loq_cache\n"),
+            ("/last", "out\n", "out\n.loq_cache\n"),
+            ("/present", ".loq_cache\nout\n", ".loq_cache\nout\n"),
+        ] {
+            std.sys.Fs.make_dir_all(dir)?
+            std.sys.write_text("$dir/.gitignore", initial)?
+            init_config(dir)?
+            assert std.sys.Fs.read_text("$dir/.gitignore")? == expected
+        }
+    }
+}
+
+test "relax targets only the named files and tighten never raises a limit" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/a")?
+        std.sys.write_text("/a/loq.toml", "default_max_lines = 1\n")?
+        std.sys.write_text("/a/foo", "1\n2")?
+        std.sys.write_text("/a/bar", "1\n2")?
+        let result = manage("/a", Request { action: .Relax, extra: 3, paths: ["/a/foo"] })?
+        assert result.contains("Relaxed limits for 1 file")
+        assert discover("/a")?.rules.len() == 1
+        assert discover("/a")?.rules[0].limit.max == 5
+        let _ = manage("/a", Request { action: .Tighten })?
+        assert discover("/a")?.rules[0].limit.max == 2
+        std.sys.write_text("/a/foo", "1\n2\n3")?
+        assert manage("/a", Request { action: .Tighten })? == "✔ No changes needed\n"
+        assert discover("/a")?.rules[0].limit.max == 2
+        let _ = manage("/a", Request { action: .Baseline })?
+        assert discover("/a")?.rules.len() == 2
+        assert discover("/a")?.rules[0].limit.max == 3
+        let summary = manage("/a", Request { action: .Tighten, threshold: .Some(3) })?
+        assert summary == "✔ Removed limits for 2 files\n"
+        assert discover("/a")?.rules.is_empty()
+    }
+}
+
+test "baseline keeps token defaults, globs, arrays and escaped path characters" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/a")?
+        let text = """
+default_max_tokens = 1
+[[rules]]
+path = ["a*", "b*"]
+max_lines = 1
+[[rules]]
+path = ["a[[]0[]]"]
+max_lines = 4
+"""
+        std.sys.write_text("/a/loq.toml", text)?
+        std.sys.write_text("/a/a[0]", "1\n2")?
+        std.sys.write_text("/a/b?", "1\n2\n3")?
+        std.sys.write_text("/a/c", "one\ntwo\nthree\n")?
+        let _ = manage("/a", Request { action: .Baseline, threshold: .Some(1) })?
+        let cfg = discover("/a")?
+        assert cfg.rules.len() == 3
+        assert cfg.rules[0].paths.len() == 2
+        assert cfg.rules[1].limit.max == 2
+        assert cfg.rules[2].paths[0] == "b[?]"
+        let report = scan(cfg, "/a", ["/a"])
+        assert report.violations.len() == 1
+        assert report.violations[0].limit.metric == .Tokens
+    }
+}
+
+test "relax does not create a config for an empty directory" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/a")?
+        assert manage("/a", Request { action: .Relax })? == "✔ No changes needed\n"
+        assert !std.sys.Fs.exists("/a/loq.toml")?
+        let _ = manage("/a", Request { action: .Baseline })?
+        assert std.sys.Fs.exists("/a/loq.toml")?
+    }
+}

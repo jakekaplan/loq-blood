@@ -32,3 +32,54 @@ test "root-relative rules, local display paths and binary skips" {
         assert r.violations[0].actual == 2
     }
 }
+
+test "files at the limit pass, one over fails, and unmatched paths skip inspection" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/a")?
+        std.sys.write_text("/a/foo", "x\n")?
+        std.sys.write_text("/a/bar", "a\nb")?
+        std.sys.write_text("/a/other", "a\nb")?
+        let cfg = parse_config("/a", "fix_guidance = 'fix'\n[[rules]]\npath = ['foo','bar']\nmax_lines = 1")?
+        let clean = scan(cfg, "/a", ["/a/foo"])
+        assert clean.passed == 1
+        assert clean.guidance.is_none()
+        let report = scan(cfg, "/a", ["/a", "/a/foo", "/a/bar"])
+        assert report.total() == 3
+        assert report.passed == 1
+        assert report.skipped == 1
+        assert report.warnings.is_empty()
+        assert report.violations[0].actual == 2
+        assert report.guidance == .Some("fix")
+    }
+}
+
+test "gitignore negation, disabled ignores, hardcoded excludes and dot directories" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/a/.hidden")?
+        for dir in [".git", ".loq_cache", "loq.toml"] {
+            std.sys.Fs.make_dir_all("/a/$dir")?
+            std.sys.write_text("/a/$dir/file", "ignored")?
+        }
+        std.sys.write_text("/a/.gitignore", "*.log\n!keep.log\n")?
+        std.sys.write_text("/a/.hidden/a", "")?
+        std.sys.write_text("/a/keep.log", "")?
+        std.sys.write_text("/a/other.log", "")?
+        let cfg = Config { root: "/a" }
+        assert scan(cfg, "/a", ["/a"]).passed == 3
+        cfg.gitignore = false
+        assert scan(cfg, "/a", ["/a"]).passed == 4
+        cfg.exclude = [".hidden/**", "**/*.log"]
+        assert scan(cfg, "/a", ["/a", "/a/other.log"]).passed == 1
+    }
+}
+
+test "missing files report a warning while no-limit files skip silently" {
+    provide { std.sys.MemFs } {
+        let cfg = parse_config("/", "[[rules]]\npath = 'a'\nmax_tokens = 4")?
+        let report = scan(cfg, "/", ["/z", "/a"])
+        assert report.skipped == 2
+        assert report.warnings.len() == 1
+        assert report.warnings[0].path == "a"
+        assert report.warnings[0].reason == "missing"
+    }
+}

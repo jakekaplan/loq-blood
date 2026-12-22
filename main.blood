@@ -8,8 +8,10 @@ pub struct Check {
     verbose: bool,
     @cli.Command(help: "Choose text or json", default: "text")
     output_format: str,
-    @cli.Command(help: "Read files directly (currently the default)")
+    @cli.Command(help: "Bypass the persistent file cache")
     no_cache: bool,
+    @cli.Command(help: "Workers for directory walks and file checks (1-32)", default: "1")
+    threads: u64,
     @cli.Command(help: "Check staged paths across the Git repository")
     staged: bool,
     @cli.Command(help: "Check paths changed relative to a Git ref")
@@ -45,10 +47,13 @@ priv fn operands(args: Check) -> Vec<str> needs { std.sys.Fs, std.sys.Stdio } fa
 }
 
 pub fn run(args: Check) -> u8
-    needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Env }
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Env, std.tasks.Tasks }
     fails { Problem, std.sys.IoError } {
     if args.output_format != "text" && args.output_format != "json" {
         fail Problem { message: "--output-format must be text or json" }
+    }
+    if args.threads == 0 || args.threads > 32 {
+        fail Problem { message: "--threads must be between 1 and 32" }
     }
     let cwd = std.sys.Fs.resolve(".")?
     let inputs = if args.staged || args.diff.is_some() {
@@ -56,14 +61,16 @@ pub fn run(args: Check) -> u8
             fail Problem { message: "--staged and --diff cannot be combined" }
         }
         if !args.paths.is_empty() {
-            fail Problem { message: "Git options cannot be combined with paths or stdin" }
+            let flag = if args.staged { "--staged" } else { "--diff <REF>" }
+            fail Problem { message: "paths and stdin cannot be used with '$flag'" }
         }
         git_inputs(cwd, args.diff)?
     } else {
         Inputs { root: cwd.clone(), paths: operands(args)? }
     }
     let cfg = discover(inputs.root)?
-    let report = scan(cfg, cwd, inputs.paths)
+    let options = ScanOptions { threads: args.threads, cache: !args.no_cache }
+    let report = check_paths(cfg, cwd, inputs.paths, options)
     let status: u8 = if report.violations.is_empty() { 0 } else { 1 }
     let output = if args.output_format == "json" {
         render_json(mut report)
@@ -87,7 +94,9 @@ pub fn arguments(argv: Vec<str>) -> Vec<str> {
             continue
         }
         if arg != "-v" && arg != "--verbose" { command = false }
-        if literal && arg == "-" {
+        if !literal && arg == "--stdin" {
+            args.push("-")
+        } else if literal && arg == "-" {
             args.push("./-")
         } else {
             args.push(arg.clone())
@@ -98,10 +107,8 @@ pub fn arguments(argv: Vec<str>) -> Vec<str> {
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process } {
-    let args = arguments(std.os.args())
     try {
-        let parsed = cli.parse_versioned<Check>("loq check", VERSION, args)?
-        run(parsed)?
+        provide { std.tasks.PoolTasks } { dispatch(std.os.args())? }
     } catch {
         Problem { message } => {
             std.sys.Stdio.eprintln("error: $message")

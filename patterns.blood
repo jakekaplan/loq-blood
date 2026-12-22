@@ -1,0 +1,66 @@
+namespace loq
+
+/// Managed rules escape glob metacharacters with one-character classes.
+pub fn escape_path(path: str) -> str {
+    let out = ""
+    for c in path.chars() {
+        let special = c == '*' || c == '?' || c == '[' || c == ']' || c == '{' || c == '}'
+        if special { out.push("[") }
+        std.text.push_char(mut out, std.text.Char(c))
+        if special { out.push("]") }
+    }
+    move out
+}
+
+pub fn literal_path(pattern: str) -> Option<str> {
+    let path = ""
+    let i: u64 = 0
+    while i < pattern.len() {
+        let next = pattern.find_from("[", i) ?? pattern.len()
+        path.push(pattern[i..next])
+        if next == pattern.len() { break }
+        if next + 2 >= pattern.len() || pattern.byte(next + 2) != ']' { return .None }
+        path.push(pattern[next + 1..next + 2])
+        i = next + 3
+    }
+    if escape_path(path) != pattern { return .None }
+    .Some(path.strip_prefix("./") ?? path)
+}
+
+pub fn validate_pattern(pattern: str) fails { Problem } {
+    let in_class = false
+    let content = false
+    let escaped = false
+    let group = false
+    for c in pattern.chars() {
+        if escaped { escaped = false; content = true; continue }
+        if c == '\\' { escaped = true; continue }
+        if in_class {
+            if c == ']' && content { in_class = false }
+            content = true
+        } else if c == '[' {
+            in_class = true
+            content = false
+        } else if c == '{' || c == '}' {
+            if group == (c == '{') { fail Problem { message: "invalid glob '$pattern'" } }
+            group = !group
+        }
+    }
+    if escaped || in_class || group { fail Problem { message: "invalid glob '$pattern'" } }
+}
+
+pub fn key_error(key: str, allowed: Vec<str>) -> Problem {
+    let message = "unknown key '$key'"
+    let best: u64 = 4
+    let suggestion = ""
+    for name in allowed {
+        if std.text.damerau_levenshtein(key, name, 3) is .Some(distance) {
+            if distance < best {
+                best = distance
+                suggestion = name.clone()
+            }
+        }
+    }
+    if best <= 3 { message.push("\n       did you mean '$suggestion'?") }
+    Problem { message }
+}

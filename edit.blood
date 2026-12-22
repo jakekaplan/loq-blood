@@ -1,0 +1,130 @@
+namespace loq
+
+pub const DEFAULT_CONFIG: str = "default_max_lines = 500\nrespect_gitignore = true\nexclude = []\n"
+
+priv const INIT_CONFIG: str = """
+default_max_lines = 500
+respect_gitignore = true
+
+# Paths, files, or glob patterns to exclude
+exclude = []
+
+# Text to display when violations occur (useful when piping to LLMs)
+# fix_guidance = ""
+
+# Rules override defaults for specific paths. Last match wins.
+# A single star stays in one path segment. A double star spans directories.
+# [[rules]]
+# path = "**/*.ext"
+# max_lines = 300
+#
+# [[rules]]
+# path = "some/path/**/*"
+# max_lines = 1000
+"""
+
+priv fn ignore_cache(root: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = std.path.join(root, ".gitignore")
+    if !(std.sys.Fs.lstat(path)?.kind is .File) { return }
+    let text = try { std.sys.Fs.read_text(path)? } catch {
+        std.Malformed { .. } => return,
+        _ => ?,
+    }
+    for line in text.lines() {
+        if line.trim() == ".loq_cache" { return }
+    }
+    let fd = std.sys.Fs.open(path, .Append)?
+    defer std.sys.Fs.close_quiet(move fd)
+    if !text.is_empty() && !text.ends_with("\n") { std.sys.Fs.write_all(fd, "\n")? }
+    std.sys.Fs.write_all(fd, ".loq_cache\n")?
+}
+
+priv fn create_config(root: str, text: str) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let path = std.path.join(root, "loq.toml")
+    let fd = try { std.sys.Fs.open(path, .CreateNew)? } catch {
+        std.sys.IoError { kind: .Exists, .. } => fail Problem { message: "loq.toml already exists" },
+        _ => ?,
+    }
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, text)?
+    // Updating an existing ignore file is best effort, like the Rust CLI.
+    try { ignore_cache(root)? } catch { std.sys.IoError { .. } => return }
+}
+
+pub fn init_config(cwd: str) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    create_config(cwd, INIT_CONFIG)?
+}
+
+priv fn change_ops(mut changes: Vec<Change>) -> Vec<toml.EditOp> {
+    changes.sort_by { a, b =>
+        match (b.index ?? 0).cmp(a.index ?? 0) {
+            .Equal => a.path.cmp(b.path),
+            order => order,
+        }
+    }
+    let ops: Vec<toml.EditOp> = []
+    for change in changes {
+        let .Some(i) = change.index else { continue }
+        if change.kind == .Removed {
+            ops.push(.Del { path: "rules[$i]", if_exists: false })
+        } else {
+            ops.push(.Set { path: "rules[$i].max_lines", raw_value: "${change.after}", as_string: false })
+        }
+    }
+    move ops
+}
+
+pub fn edit_limits(text: str, mut changes: Vec<Change>) -> str fails { Problem } {
+    let ops = change_ops(mut changes)
+    let out = try { toml.edit(text, ops)? } catch {
+        toml.EditError.Conflict { msg, .. } => fail Problem { message: "cannot edit rules: $msg" },
+        toml.EditError.NotFound { path } => fail Problem { message: "missing rule $path" },
+        toml.EditError.Parse { error } => fail Problem { message: "invalid TOML: ${error.msg}" },
+    }
+    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" }
+    // All additions have no index and are sorted lexically by change_ops.
+    for change in changes {
+        if change.kind != .Added { continue }
+        let quoted = std.bytes.Bytes.new()
+        toml.write_toml_basic_str(mut quoted, escape_path(change.path))
+        let path = try { quoted.to_str()? } catch {
+            std.Malformed { .. } => fail Problem { message: "invalid path encoding" }
+        }
+        if !out.ends_with("\n") { out.push(nl) }
+        out.push("${nl}[[rules]]${nl}path = $path${nl}max_lines = ${change.after}$nl")
+    }
+    // Never write an invalid document, even if the source used an unusual layout.
+    let _ = parse_config(".", out)?
+    move out
+}
+
+pub fn manage(cwd: str, req: Request) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let cfg = discover(cwd)?
+    let changes = plan_changes(cfg, cwd, req)?
+    if changes.is_empty() && (cfg.source.is_some() || req.action == .Relax) {
+        return "✔ No changes needed\n"
+    }
+    let document = edit_limits(cfg.source ?? DEFAULT_CONFIG, mut changes)?
+    if cfg.source is .Some(original) {
+        let target = std.sys.Fs.resolve(std.path.join(cfg.root, "loq.toml"))?
+        let current = try { std.sys.Fs.read_text(target)? } catch {
+            std.Malformed { .. } => fail Problem { message: "loq.toml is no longer UTF-8" },
+            _ => ?,
+        }
+        if current != original {
+            fail Problem { message: "loq.toml changed while scanning" }
+        }
+        let mode = std.sys.Fs.stat(target)?.mode.to_u32() & 0o777u32
+        let tmp = std.sys.AtomicFile.create(target, mode)?
+        try { tmp.write_all(document)? } catch {
+            err => {
+                std.sys.AtomicFile.abort(move tmp)
+                fail err
+            }
+        }
+        std.sys.AtomicFile.commit(move tmp)?
+    } else {
+        create_config(cfg.root, document)?
+    }
+    render_changes(req.action, mut changes)
+}

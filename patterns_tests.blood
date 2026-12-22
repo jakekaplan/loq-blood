@@ -1,0 +1,19 @@
+namespace loq
+
+test "escaped paths round trip including literal glob classes" {
+    for path in ["x", "a[1].txt", "routes/[id]/ß", "x]y", "a[*]?{}", "é", "[ø]"] {
+        let pattern = escape_path(path)
+        validate_pattern(pattern)?
+        let .Some(restored) = literal_path(pattern) else { assert false; return }
+        assert restored == path
+    }
+    for pattern in ["*.rs", "**/x", "[0-9]", "{a,b}", "[é]"] {
+        assert literal_path(pattern).is_none()
+    }
+}
+
+test "a typo has a suggestion and a broken pattern fails" {
+    let error = key_error("defualt_max_lines", ["default_max_lines", "default_max_tokens"])
+    assert error.message.contains("did you mean 'default_max_lines'")
+    assert (try parse_config(".", "exclude = ['[']")).is_err()
+}

@@ -1,0 +1,33 @@
+namespace loq
+
+test "cache round trips text and binary and keys containing quotes" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/src")?
+        let cfg = Config { root: "/src" }
+        std.sys.write_text("/src/x", "abc")?
+        let stat = std.sys.Fs.stat("/src/x")?
+        let cache = load_cache(cfg)
+        cache.entries.insert("x\"", stamp(stat, .Some(1)))
+        cache.entries.insert("bin", stamp(stat, .None))
+        save_cache(cfg.root, cache)
+        let again = load_cache(cfg)
+        assert again.entries.len() == 2
+        assert again.lookup("x\"", stat) == .Some(stamp(stat, .Some(1)))
+        assert again.lookup("bin", stat) == .Some(stamp(stat, .None))
+        assert again.lookup("missing", stat).is_none()
+        std.sys.write_text("/src/x", "different")?
+        assert again.lookup("x\"", std.sys.Fs.stat("/src/x")?).is_none()
+        let different = parse_config("/src", "default_max_tokens = 5")?
+        assert load_cache(different).entries.len() == 0
+    }
+}
+
+test "old and corrupt cache files are ignored" {
+    provide { std.sys.MemFs } {
+        let cfg = Config { root: "/" }
+        for text in ["{", "{}", "{\"version\":1}"] {
+            std.sys.write_text("/.loq_cache", text)?
+            assert load_cache(cfg).entries.len() == 0
+        }
+    }
+}

@@ -40,3 +40,58 @@ test "invalid limits and keys are errors" {
         assert (try parse_config(".", text)).is_err()
     }
 }
+
+test "select the closest regular config, skipping a directory named loq.toml" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/a/b/c/loq.toml")?
+        std.sys.write_text("/a/loq.toml", "respect_gitignore = false")?
+        assert discover("/a/b/c")?.root == "/a"
+        assert !discover("/a/b")?.gitignore
+        std.sys.write_text("/a/b/loq.toml", "")?
+        assert discover("/a/b/c")?.root == "/a/b"
+        assert discover("/a/b")?.gitignore
+        assert discover("/a/b")?.fallback.is_none()
+    }
+}
+
+test "defaults and multiline guidance" {
+    let cfg = parse_config(".", "default_max_lines = 0\nfix_guidance = '''first\nsecond'''")?
+    assert cfg.guidance == .Some("first\nsecond")
+    assert cfg.gitignore
+    assert !cfg.excludes("a")
+    let .Some(item) = cfg.decide("file") else { assert false; return }
+    assert item.limit.metric == .Lines
+    assert item.limit.max == 0
+    assert item.source == "default"
+    assert parse_config(".", "")?.guidance.is_none()
+}
+
+test "the first matching path of the last matching rule supplies the label" {
+    let cfg = parse_config(".", """
+[[rules]]
+path = ["**/*"]
+max_lines = 1
+[[rules]]
+path = ["*.rs", "**/*.{rs,md}"]
+max_tokens = 3
+""")?
+    let .Some(first) = cfg.decide("lib.rs") else { assert false; return }
+    assert first.source == "*.rs"
+    assert first.limit.max == 3
+    assert first.limit.metric == .Tokens
+    let .Some(second) = cfg.decide("src/lib.md") else { assert false; return }
+    assert second.source == "**/*.{rs,md}"
+    let .Some(third) = cfg.decide("src/lib.txt") else { assert false; return }
+    assert third.limit.metric == .Lines
+}
+
+test "reject incorrect types, invalid glob syntax and conflicting rule metrics" {
+    for text in ["respect_gitignore = 1", "exclude = ['x', 1]", "fix_guidance = false",
+                 "rules = [1]", "default_max_tokens = 'x'", "default_max_lines = 0.5",
+                 "exclude = ['{a,b']", "[[rules]]\npath = ['[']\nmax_lines = 5",
+                 "[[rules]]\npath = 'x'\nmax_tokens = 1\nmax_lines = 1",
+                 "[[rules]]\npath = 'x'\nmax_token = 0", "[[rules]]\nmax_lines = 1",
+                 "[[rules]]\npath = ['x', 1]\nmax_lines = 1"] {
+        assert (try parse_config(".", text)).is_err()
+    }
+}

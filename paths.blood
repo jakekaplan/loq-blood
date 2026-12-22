@@ -1,0 +1,77 @@
+namespace loq
+
+pub struct Paths {
+    files: Set<str> = Set.new(),
+    dirs: Vec<str> = [],
+    errors: Vec<str> = [],
+}
+
+priv fn reserved(name: str) -> bool {
+    name == ".git" || name == ".loq_cache" || name == "loq.toml"
+}
+
+/// An explicitly named file bypasses ignore files. Configuration excludes
+/// still apply later, using the same key as the budget selector.
+pub fn resolve_paths(cwd: str, paths: Vec<str>) -> Paths needs { std.sys.Fs } {
+    let found = Paths {}
+    for raw in paths {
+        if reserved(std.path.file_name(raw) ?? "") { continue }
+        let path = std.sys.Fs.resolve(raw) ?? std.path.normalize(std.path.join(cwd, raw))
+        let kind = try { std.sys.Fs.stat(path)?.kind } catch {
+            std.sys.IoError { .. } => std.sys.FileKind.File
+        }
+        if kind is .Dir {
+            found.dirs.push(move path)
+        } else if kind is .File {
+            let _ = found.files.insert(move path)
+        }
+    }
+    move found
+}
+
+pub fn walk_dirs(mut found: Paths, roots: Vec<str>, gitignore: bool, depth: u64)
+    needs { std.sys.Fs } {
+    if roots.is_empty() { return }
+    let opts = walk.Options.new(roots)
+    opts.hidden = true
+    opts.excludes = [walk.Glob.parse(".git"), walk.Glob.parse(".loq_cache"), walk.Glob.parse("loq.toml")]
+    opts.max_depth = depth
+    opts.gitignore = if gitignore { .Always } else { .Never }
+    opts.ignore = walk.IgnoreOptions { no_ignore_global: true, no_ignore_exclude: true }
+    let walker = walk.Walk.new(opts)
+    while walker.next() is .Some(entry) {
+        if reserved(entry.name) { continue }
+        if entry.kind is .File {
+            let _ = found.files.insert(entry.path.clone())
+        } else if depth == 1 && entry.kind is .Dir {
+            found.dirs.push(entry.path.clone())
+        }
+    }
+    for path in walker.all_errors() { found.errors.push(path.clone()) }
+}
+
+/// Split at directory boundaries. Each new walk replays ancestor ignore
+/// files, so a rule in the repository root still applies in a worker.
+pub fn walk_parallel(mut found: Paths, gitignore: bool, workers: u64)
+    needs { std.sys.Fs, std.tasks.Tasks } {
+    let roots = std.mem.take(mut found.dirs)
+    walk_dirs(mut found, roots, gitignore, 1)
+    let subdirs = std.mem.take(mut found.dirs)
+    let count = std.num.min(workers, subdirs.len())
+    if count == 0 { return }
+    let batches = std.tasks.run_workers<Paths>(count) { worker =>
+        let dirs: Vec<str> = []
+        let i = worker
+        while i < subdirs.len() {
+            dirs.push(subdirs[i].clone())
+            i += count
+        }
+        let part = Paths {}
+        walk_dirs(mut part, dirs, gitignore, 0)
+        move part
+    }
+    for part in move batches {
+        for path in part.files.items_view() { let _ = found.files.insert(path.clone()) }
+        found.errors.append_move(move part.errors)
+    }
+}

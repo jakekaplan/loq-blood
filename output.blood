@@ -3,7 +3,7 @@ namespace loq
 @derive(Copy)
 pub struct TextOptions { verbose: bool = false, color: bool = false }
 
-priv fn number(n: u64) -> str {
+pub fn number(n: u64) -> str {
     let digits = "$n"
     let out = ""
     for i in 0..digits.len() {

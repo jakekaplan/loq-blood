@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-RUST = ROOT.parent / "loq"
+RUST = Path(os.getenv("LOQ_SOURCE", ROOT.parent / "loq")).resolve()
 FIXTURES = RUST / "crates/loq_cli/tests/fixtures"
 REFERENCE = Path(os.getenv("LOQ_RUST", RUST / "target/debug/loq")).resolve()
 CANDIDATE = ROOT / "loq"

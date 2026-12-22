@@ -1,0 +1,108 @@
+namespace loq
+
+pub const HELP: str = """
+Enforce file line limits and approximate token budgets.
+
+Usage: loq [OPTIONS] [COMMAND]
+
+Commands:
+  check      Check files or directories (default)
+  init       Create loq.toml in the current directory
+  baseline   Match exact limits to the current line counts
+  relax      Raise limits for files that exceed their budget
+  tighten    Lower or remove existing exact limits
+
+Options:
+  -v, --verbose  Show rule matches and skipped files
+  -h, --help     Show help for this command
+  -V, --version  Show the version
+
+Run loq check --help for path, Git and output options.
+"""
+
+@derive(cli.Command, Copy)
+priv struct InitArgs {
+    @cli.Command(short: "v", help: "Show additional information")
+    verbose: bool,
+}
+
+@derive(cli.Command, Copy)
+priv struct ThresholdArgs {
+    @cli.Command(short: "v", help: "Show additional information")
+    verbose: bool,
+    @cli.Command(help: "Override the default line threshold")
+    threshold: Option<u64>,
+}
+
+@derive(cli.Command)
+priv struct RelaxArgs {
+    @cli.Command(short: "v", help: "Show additional information")
+    verbose: bool,
+    @cli.Command(help: "Extra lines allowed above the current count", default: "0")
+    extra: u64,
+    @cli.Command(positional: true, help: "Files to relax (defaults to the current directory)")
+    files: Vec<str>,
+}
+
+priv fn relax_args(args: Vec<str>) -> Vec<str> {
+    let result: Vec<str> = []
+    let flags = true
+    for arg in args {
+        if arg == "--" { flags = false }
+        if flags && arg == "--buffer" {
+            result.push("--extra")
+        } else if flags && arg.starts_with("--buffer=") {
+            result.push("--extra=${arg[9..arg.len()]}")
+        } else {
+            result.push(arg.clone())
+        }
+    }
+    move result
+}
+
+pub fn dispatch(argv: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Env, std.tasks.Tasks }
+    fails { cli.Usage, Problem, std.sys.IoError } {
+    let i: u64 = 0
+    while i < argv.len() && (argv[i] == "-v" || argv[i] == "--verbose") { i += 1 }
+    let cmd = argv.get(i) ?? ""
+    if cmd == "--version" || cmd == "-V" {
+        std.sys.Stdio.write_out("loq $VERSION\n")?
+        return 0
+    }
+    if cmd == "help" && i + 1 < argv.len() {
+        let sub = argv[i + 1]
+        let topics: Vec<str> = ["check", "init", "baseline", "relax", "tighten"]
+        if !topics.contains(sub) || argv.len() != i + 2 {
+            fail Problem { message: "unknown help topic '$sub'" }
+        }
+        return dispatch([sub.clone(), "--help"])?
+    }
+    if cmd == "--help" || cmd == "-h" || cmd == "help" {
+        std.sys.Stdio.write_out("$HELP\n")?
+        return 0
+    }
+    if cmd == "init" || cmd == "baseline" || cmd == "tighten" || cmd == "relax" {
+        let rest = argv.slice(i + 1, argv.len())
+        let cwd = std.sys.Fs.resolve(".")?
+        if cmd == "init" {
+            let _ = cli.parse_versioned<InitArgs>("loq init", VERSION, rest)?
+            init_config(cwd)?
+            std.sys.Stdio.write_out("✔ Created loq.toml\n")?
+            return 0
+        }
+        let req = if cmd == "relax" {
+            let opts = cli.parse_versioned<RelaxArgs>("loq relax", VERSION, relax_args(rest))?
+            Request { action: .Relax, extra: opts.extra, paths: opts.files }
+        } else {
+            let opts = cli.parse_versioned<ThresholdArgs>("loq $cmd", VERSION, rest)?
+            let action: Action = if cmd == "baseline" { .Baseline } else { .Tighten }
+            Request { action, threshold: opts.threshold }
+        }
+        let output = manage(cwd, req)?
+        std.sys.Stdio.write_out(output)?
+        return 0
+    }
+    let check = cli.parse_versioned<Check>("loq check", VERSION, arguments(argv))?
+    run(check)?
+}

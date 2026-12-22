@@ -1,0 +1,59 @@
+namespace loq
+
+priv fn files(n: u64) -> str {
+    if n == 1 { "1 file" } else { "$n files" }
+}
+
+priv fn order_value(change: Change) -> u64 {
+    if change.kind == .Removed { change.before } else { change.after }
+}
+
+pub fn render_changes(action: Action, mut changes: Vec<Change>) -> str {
+    if changes.is_empty() { return "✔ No changes needed\n" }
+    changes.sort_by { a, b =>
+        match order_value(a).cmp(order_value(b)) {
+            .Equal => a.path.cmp(b.path),
+            order => order,
+        }
+    }
+    let width: u64 = 6
+    for c in changes {
+        if action == .Tighten && c.kind == .Removed { continue }
+        width = std.num.max(width, number(c.before).len())
+        width = std.num.max(width, number(c.after).len())
+    }
+    let added: u64 = 0
+    let updated: u64 = 0
+    let removed: u64 = 0
+    let out = ""
+    for c in changes {
+        match c.kind {
+            .Added => added += 1,
+            .Updated => updated += 1,
+            .Removed => removed += 1,
+        }
+        if action == .Tighten && c.kind == .Removed { continue }
+        if action == .Baseline {
+            out.push(match c.kind { .Added => "+ ", .Updated => "~ ", .Removed => "- " })
+        }
+        let old = if action == .Baseline && c.kind == .Added { "-" } else { number(c.before) }
+        let new = if c.kind == .Removed { "-" } else { number(c.after) }
+        std.text.push_pad_start(mut out, old, width, std.text.Char(' '))
+        out.push(" -> ")
+        std.text.push_pad_end(mut out, new, width, std.text.Char(' '))
+        out.push(" ${c.path}\n")
+    }
+    if action == .Relax {
+        out.push("✔ Relaxed limits for ${files(added + updated)}\n")
+    } else if action == .Tighten {
+        if updated > 0 { out.push("✔ Tightened limits for ${files(updated)}\n") }
+    } else if added > 0 && updated > 0 {
+        out.push("✔ Added ${files(added)}, updated ${files(updated)}\n")
+    } else if added > 0 {
+        out.push("✔ Added ${files(added)}\n")
+    } else if updated > 0 {
+        out.push("✔ Updated ${files(updated)}\n")
+    }
+    if removed > 0 { out.push("✔ Removed limits for ${files(removed)}\n") }
+    move out
+}

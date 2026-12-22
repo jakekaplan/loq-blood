@@ -1,0 +1,108 @@
+namespace loq
+
+/// The metric for a path is fixed by the config fingerprint. None means binary.
+@derive(Copy, Eq)
+pub struct Cached {
+    mtime_secs: u64,
+    mtime_nanos: u64,
+    changed: i64,
+    size: u64,
+    inode: u64,
+    result: Option<u64>,
+}
+
+pub fn stamp(stat: std.sys.Stat, result: Option<u64>) -> Cached {
+    let ns = std.num.max(stat.modified.ns, 0i64).to_u64()
+    Cached {
+        mtime_secs: ns / 1000000000, mtime_nanos: ns % 1000000000,
+        changed: stat.changed.ns, size: stat.len, inode: stat.inode, result,
+    }
+}
+
+pub struct Cache {
+    hash: u64,
+    enabled: bool = true,
+    entries: Map<str, Cached> = Map.new(),
+}
+
+pub fn Cache.lookup(cache: Cache, key: str, stat: std.sys.Stat) -> Option<Cached> {
+    let .Some(entry) = cache.entries.lookup(key) else { return .None }
+    if entry == stamp(stat, entry.result) { .Some(entry) } else { .None }
+}
+
+priv fn decode_cache(text: [u8], hash: u64) -> Cache fails { std.json.Bad } {
+    let root = std.json.Cursor.new(text)
+    let cache = Cache { hash }
+    if root.field("version")?.as_u64()? != 2 || root.field("config_hash")?.as_u64()? != hash {
+        return move cache
+    }
+    let items = root.field("entries")?
+    while items.next_field()? is .Some(pair) {
+        let v = pair.value
+        let result = v.field("result")?
+        let actual: Option<u64> = if (result.as_str() ?? "") == "Binary" {
+            .None
+        } else {
+            .Some(result.field("Text")?.as_u64()?)
+        }
+        let entry = Cached {
+            mtime_secs: v.field("mtime_secs")?.as_u64()?,
+            mtime_nanos: v.field("mtime_nanos")?.as_u64()?,
+            changed: v.field("changed")?.as_i64()?,
+            size: v.field("size")?.as_u64()?,
+            inode: v.field("inode")?.as_u64()?,
+            result: actual,
+        }
+        cache.entries.insert(pair.key_str()?, entry)
+    }
+    move cache
+}
+
+pub fn encode_cache(cache: Cache) -> str {
+    let w = std.json.Writer.new()
+    w.object { mut root =>
+        root.field_u64("version", 2)
+        root.field_u64("config_hash", cache.hash)
+        root.field_object("entries") { mut items =>
+            cache.entries.for_each { key, v =>
+                items.field_object(key) { mut obj =>
+                    obj.field_u64("mtime_secs", v.mtime_secs)
+                    obj.field_u64("mtime_nanos", v.mtime_nanos)
+                    obj.field_i64("changed", v.changed)
+                    obj.field_u64("size", v.size)
+                    obj.field_u64("inode", v.inode)
+                    if v.result is .Some(n) {
+                        obj.field_object("result") { mut value => value.field_u64("Text", n) }
+                    } else {
+                        obj.field_str("result", "Binary")
+                    }
+                }
+            }
+        }
+    }
+    std.json.Writer.finish(move w)
+}
+
+/// A corrupt, stale or unreadable cache is a miss, never a failed check.
+pub fn load_cache(cfg: Config) -> Cache needs { std.sys.Fs } {
+    let hash = std.hash.fnv1a(cfg.source ?? DEFAULT_CONFIG)
+    let path = std.path.join(cfg.root, ".loq_cache")
+    try {
+        let data = std.sys.Fs.read_regular_bounded_nofollow(path, 67108864)?
+        decode_cache(data.view_of(), hash)?
+    } catch {
+        std.sys.IoError { .. } => Cache { hash },
+        std.json.Bad { .. } => Cache { hash },
+    }
+}
+
+pub fn save_cache(root: str, cache: Cache) needs { std.sys.Fs } {
+    let path = std.path.join(root, ".loq_cache")
+    if std.sys.Fs.exists(path) ?? false {
+        let info = try { std.sys.Fs.lstat(path)? } catch { std.sys.IoError { .. } => return }
+        if !(info.kind is .File) { return }
+    }
+    try { std.sys.Fs.write_atomic(path, encode_cache(cache))? } catch {
+        std.sys.IoError { .. } => return
+    }
+}
