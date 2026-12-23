@@ -24,12 +24,6 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/checkout@v6
-        with:
-          repository: jakekaplan/loq
-          ref: b20f9da53d771af3e3a767b64c2d6f25e1bd4c75
-          path: .blood/reference
-          persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
@@ -38,23 +32,23 @@ jobs:
           curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/2d107f137191b2c89b36998034017627a48fbf34/tools/install/install.sh -o "$RUNNER_TEMP/install.sh"
           sh "$RUNNER_TEMP/install.sh" --version 0.0.19
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-      - name: Check and test Blood
-        run: |
-          blood pkg fetch
-          blood check
-          blood lint
-          blood test
-          blood build -o ./loq
-          ./loq check --no-cache .
-          python scripts/test_workflows.py
-      - name: Compare with Rust
-        run: |
-          cargo build --release --locked -p loq --manifest-path "$LOQ_SOURCE/Cargo.toml" --target-dir .blood/rust-target
-          python scripts/compare.py
-          python scripts/upstream.py
+      - name: Run native and CLI tests
+        run: ./test.sh
       - name: Build and test a wheel
         run: |
           python -m pip wheel --no-deps . -w dist
           python -m venv "$RUNNER_TEMP/loq-env"
           "$RUNNER_TEMP/loq-env/bin/python" -m pip install --no-index dist/*.whl
-          LOQ_BLOOD="$RUNNER_TEMP/loq-env/bin/loq" python scripts/test_workflows.py
+          LOQ_BLOOD="$RUNNER_TEMP/loq-env/bin/loq" python -m unittest discover -s tests -v
+      - name: Check out the Rust reference
+        uses: actions/checkout@v6
+        with:
+          repository: jakekaplan/loq
+          ref: b20f9da53d771af3e3a767b64c2d6f25e1bd4c75
+          path: .blood/reference
+          persist-credentials: false
+      - name: Compare with Rust
+        run: |
+          cargo build --release --locked -p loq --manifest-path "$LOQ_SOURCE/Cargo.toml" --target-dir .blood/rust-target
+          python scripts/compare.py
+          python scripts/upstream.py

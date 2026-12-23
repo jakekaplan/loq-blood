@@ -30,7 +30,7 @@ def platform_tag(binary):
 def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):
     with tempfile.TemporaryDirectory() as tmp:
         binary = Path(tmp) / "loq"
-        subprocess.run(["blood", "build", "-o", binary], cwd=ROOT, check=True)
+        subprocess.run([ROOT / "build.sh", binary], cwd=ROOT, check=True)
         version = subprocess.check_output([binary, "--version"], text=True).strip().split()[1]
         stem = f"loq_blood-{version}"
         tag = f"py3-none-{platform_tag(binary)}"

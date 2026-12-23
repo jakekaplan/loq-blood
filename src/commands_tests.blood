@@ -1,0 +1,63 @@
+namespace loq
+
+test "help and version leave the working directory untouched" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test } {
+        provide { std.tasks.PoolTasks } {
+            assert dispatch(["--help"])? == 0
+            assert dispatch(["--version"])? == 0
+        }
+        let output = std.sys.Stdio.Capture.stdout_text()?
+        for name in ["check", "init", "baseline", "relax", "tighten"] {
+            assert output.contains(name)
+        }
+        assert output.ends_with("loq $VERSION\n")
+        assert !std.sys.Fs.exists("loq.toml")?
+        assert !std.sys.Fs.exists(".loq_cache")?
+    }
+}
+
+test "init, baseline, relax and tighten track the same file through the CLI" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test } {
+        provide { std.tasks.PoolTasks } {
+            assert dispatch(["init"])? == 0
+            assert std.sys.Fs.read_text("loq.toml")?.contains("default_max_lines = 500")
+            std.sys.write_text("loq.toml", "default_max_lines = 1\n")?
+            std.sys.write_text("file", "one\ntwo\n")?
+            assert dispatch(["check", "--no-cache"])? == 1
+            assert dispatch(["-v", "baseline"])? == 0
+            assert dispatch(["check", "--no-cache"])? == 0
+            std.sys.write_text("file", "one\ntwo\nthree\n")?
+            assert dispatch(["relax", "--extra", "2", "file"])? == 0
+            assert std.sys.Fs.read_text("loq.toml")?.contains("max_lines = 5")
+            assert dispatch(["tighten"])? == 0
+            assert std.sys.Fs.read_text("loq.toml")?.contains("max_lines = 3")
+            std.sys.write_text("file", "one\n")?
+            assert dispatch(["tighten"])? == 0
+            assert !std.sys.Fs.read_text("loq.toml")?.contains("[[rules]]")
+            assert !std.sys.Fs.exists(".loq_cache")?
+        }
+    }
+}
+
+test "relax honors the buffer alias and literal filenames after the separator" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test } {
+        std.sys.write_text("loq.toml", "default_max_lines = 1\n")?
+        std.sys.write_text("--buffer", "one\ntwo")?
+        for arg in ["relax", "--buffer=2", "--", "--buffer"] { std.sys.Env.Test.push_arg(arg) }
+        assert main() == 0
+        let text = std.sys.Fs.read_text("loq.toml")?
+        assert text.contains("path = \"--buffer\"")
+        assert text.contains("max_lines = 4")
+    }
+}
+
+test "a malformed config fails before baseline can write it" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test } {
+        let broken = "default_max_line = 1\n"
+        std.sys.write_text("loq.toml", broken)?
+        std.sys.Env.Test.push_arg("baseline")
+        assert main() == 2
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("did you mean 'default_max_lines'")
+        assert std.sys.Fs.read_text("loq.toml")? == broken
+    }
+}

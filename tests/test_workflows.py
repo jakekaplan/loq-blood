@@ -19,11 +19,20 @@ class WorkflowTests(unittest.TestCase):
         self.cache = self.root / ".loq_cache"
         self.config = self.root / "loq.toml"
         self.config.write_text("default_max_lines = 1\n")
+        self.env = dict(os.environ, NO_COLOR="1", GIT_CONFIG_NOSYSTEM="1",
+                        GIT_CONFIG_GLOBAL=os.devnull)
+
+    def git(self, *args):
+        subprocess.run(
+            ["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
+             "-c", "core.hooksPath=/dev/null", *args],
+            cwd=self.root, env=self.env, capture_output=True, timeout=15, check=True,
+        )
 
     def cli(self, *args, code=0, cwd=None, stdin=""):
         proc = subprocess.run(
             [BINARY, *args], cwd=cwd or self.root, input=stdin, text=True,
-            capture_output=True, timeout=15, env=dict(os.environ, NO_COLOR="1"),
+            capture_output=True, timeout=15, env=self.env,
         )
         self.assertEqual(proc.returncode, code, (proc.stdout, proc.stderr))
         if code != 2:
@@ -32,6 +41,39 @@ class WorkflowTests(unittest.TestCase):
 
     def report(self, *args, **kwargs):
         return json.loads(self.cli("check", "--output-format", "json", *args, **kwargs))
+
+    def test_staged_selects_files_repo_wide_but_reads_current_contents(self):
+        self.git("init", "-q")
+        self.git("config", "diff.relative", "true")
+        child = self.root / "child"
+        child.mkdir()
+        (child / "loq.toml").write_text("default_max_lines = 100\n")
+        (child / "untracked").write_text("one\ntwo\n")
+        file = self.root / "staged file"
+        file.write_text("one\n")
+        self.git("add", "staged file")
+        file.write_text("one\ntwo\n")
+        report = self.report("--staged", cwd=child, code=1)
+        self.assertEqual(report["summary"]["files_checked"], 1)
+        self.assertEqual(report["violations"][0]["path"], "../staged file")
+        self.assertEqual(report["violations"][0]["lines"], 2)
+        self.assertTrue(self.cache.is_file())
+        self.assertFalse((child / ".loq_cache").exists())
+
+    def test_diff_ignores_deleted_and_unchanged_files(self):
+        self.git("init", "-q")
+        for name in ("unchanged", "deleted", "edited"):
+            (self.root / name).write_text("one\ntwo\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "Fixture")
+        self.assertEqual(self.report("--diff", "HEAD")["summary"]["files_checked"], 0)
+        (self.root / "deleted").unlink()
+        (self.root / "edited").write_text("one\ntwo\nthree\n")
+        report = self.report("--diff", "HEAD", code=1)
+        self.assertEqual(report["summary"]["files_checked"], 1)
+        self.assertEqual([v["path"] for v in report["violations"]], ["edited"])
+        self.assertEqual(report["skip_warnings"], [])
+        self.assertIn("git diff failed", self.cli("check", "--diff", "bad-ref", code=2))
 
     def test_warm_parallel_read_and_edit(self):
         for name in ("a", "b", "c", "d"):

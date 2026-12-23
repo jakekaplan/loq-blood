@@ -1,6 +1,7 @@
 Package {
     name: "loq"
     version: "0.1.0"
+    src: "src"
     entry: "loq.main"
     deps: [
         Dep { name: "toml", source: .Blood }

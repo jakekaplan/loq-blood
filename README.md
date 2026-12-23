@@ -11,18 +11,18 @@ limit and removes the exception once the file fits the project default.
 
 ## Build and run it
 
-Install Blood 0.0.19 with the
-[Blood setup instructions](https://github.com/anomalyco/blood#get-started), then
-run these commands from the root of this checkout. The build creates `./loq`.
+Install [Blood 0.0.19](https://github.com/anomalyco/blood#get-started) and
+run these commands from the root of this checkout.
 
 ```sh
-export PATH="$HOME/.blood/bin:$PATH"
-blood pkg fetch
-blood check
-blood test
-blood build -o ./loq
-./loq check --no-cache .
+./build.sh
+./run.sh check --no-cache .
 ```
+
+`build.sh` fetches the locked dependencies and builds `./loq`. The launcher
+uses your current directory, so you can also run `/path/to/loq-blood/run.sh`
+from a different project. It builds the binary if it's missing. After
+editing the source, rerun `./build.sh` or `./test.sh`.
 
 ## Try all five commands
 
@@ -79,8 +79,8 @@ omit the file list, `relax` checks the current directory.
 ## Choose what to check
 
 ```sh
-./loq check --output-format json count.blood
-printf 'count.blood\nscan.blood\n' | ./loq check -
+./loq check --output-format json src/check/count.blood
+printf 'src/check/count.blood\nsrc/check/scan.blood\n' | ./loq check -
 ./loq check --staged
 ./loq check --diff HEAD
 ```
@@ -148,48 +148,20 @@ loq --version
 ```
 
 The [pre-commit hook](.pre-commit-hooks.yaml) builds from source with the same
-backend, so Blood must be on `PATH` when you install the hook. CI builds and
+backend, so you'll need Blood when you install the hook. CI builds and
 tests local wheels on macOS and Linux. It skips Windows and doesn't publish
 to PyPI.
 
-## Work on the code
+## Test and contribute
 
-- [count.blood](count.blood) counts line breaks and bytes in 8 KiB chunks.
-  [Its tests](count_tests.blood) swap the filesystem for `std.sys.MemFs`.
-- [commands.blood](commands.blood) dispatches commands, while
-  [main.blood](main.blood) selects inputs and supplies `std.tasks.PoolTasks`.
-- [paths.blood](paths.blood) finds files. [scan.blood](scan.blood) merges worker
-  reports and updates the [cache](cache.blood) after workers finish.
-- [limits.blood](limits.blood) plans limit changes.
-  [edit.blood](edit.blood) updates the TOML and validates it before replacing
-  your config.
-
-### Test compatibility with Rust loq
-
-Build `./loq` first. You'll also need Python, Cargo, and a Git checkout of
-[Rust loq 0.2.0](https://github.com/jakekaplan/loq/tree/b20f9da53d771af3e3a767b64c2d6f25e1bd4c75)
-in `../loq`, or you can point `LOQ_SOURCE` at one elsewhere.
+Run the standalone suite from the repository root with Blood, Git, and
+Python 3 installed.
 
 ```sh
-blood lint
-blood test -k 'token estimates' --engine vm --seeds 1024
-python3 scripts/test_workflows.py
-export LOQ_SOURCE="${LOQ_SOURCE:-$PWD/../loq}"
-cargo build --release --locked -p loq --manifest-path "$LOQ_SOURCE/Cargo.toml" --target-dir .blood/rust-target
-export LOQ_RUST="$PWD/.blood/rust-target/release/loq"
-python3 scripts/compare.py
-python3 scripts/upstream.py
+./test.sh
 ```
 
-- [The upstream runner](scripts/upstream.py) copies tracked Rust sources to a
-  temporary directory and points the CLI test launcher at the Blood binary, so
-  your reference checkout stays untouched. Its 116 integration tests keep the
-  original assertions and snapshots.
-- The 213 Rust unit tests exercise the reference libraries. Blood has
-  its own native tests, including in-memory equivalents of many of those cases.
-- [The direct comparison](scripts/compare.py) checks text, JSON, stderr, and exit
-  status across 56 cases. It ignores the `version` field in JSON.
-- When `file` and `.` select the same file, Blood counts it once. A separate
-  regression test covers this difference. Unusual globs, ignore files,
-  non-UTF-8 paths, diagnostic wording, and terminal styling can still differ
-  from Rust loq.
+This builds the CLI, runs the native Blood tests, checks this repository
+with loq, and runs the CLI tests in temporary projects. The
+[contributor guide](CONTRIBUTING.md) maps the source tree and explains
+how to run individual tests and the optional Rust compatibility suite.

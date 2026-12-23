@@ -61,8 +61,8 @@ six unmodified repositories. The [full scans](parity.json) and
 Rust [walks directories concurrently](https://github.com/jakekaplan/loq/blob/b20f9da53d771af3e3a767b64c2d6f25e1bd4c75/crates/loq_fs/src/walk.rs#L105-L118)
 with `ignore` and
 [inspects files with Rayon](https://github.com/jakekaplan/loq/blob/b20f9da53d771af3e3a767b64c2d6f25e1bd4c75/crates/loq_fs/src/lib.rs#L137-L168).
-Blood [splits the walk at directory boundaries](../paths.blood), then
-[divides file checks among workers](../scan.blood) with
+Blood [splits the walk at directory boundaries](../src/check/paths.blood), then
+[divides file checks among workers](../src/check/scan.blood) with
 `std.tasks.run_workers`. Its workers read the same cache and return local
 updates. The calling thread merges those results and writes the cache once if
 anything changed.
