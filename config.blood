@@ -21,8 +21,8 @@ pub struct Config {
     guidance: Option<str> = .None,
 }
 
-/// A path can match several rules. The last rule wins, and its first
-/// matching pattern is the one we show in the report.
+/// A path can match several rules. The last rule wins, and the report shows that
+/// rule's first matching pattern.
 pub fn Config.decide(cfg: Config, path: str) -> Option<Decision> {
     let i = cfg.rules.len()
     while i > 0 {

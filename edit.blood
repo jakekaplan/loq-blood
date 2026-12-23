@@ -3,24 +3,30 @@ namespace loq
 pub const DEFAULT_CONFIG: str = "default_max_lines = 500\nrespect_gitignore = true\nexclude = []\n"
 
 priv const INIT_CONFIG: str = """
+# Default for files that don't match a rule.
 default_max_lines = 500
+
+# Skip files listed in .gitignore when scanning directories.
 respect_gitignore = true
 
-# Paths, files, or glob patterns to exclude
+# Skip matching paths, even when named on the command line.
+# To skip generated files, set exclude to ["**/generated/**"].
 exclude = []
 
-# Text to display when violations occur (useful when piping to LLMs)
-# fix_guidance = ""
+# Show this message when a file exceeds its limit.
+# fix_guidance = "Split the file or shorten the prompt."
 
-# Rules override defaults for specific paths. Last match wins.
-# A single star stays in one path segment. A double star spans directories.
+# Paths are relative to this file. The last matching rule wins.
+# In a path pattern, * stays within one path segment and ** spans directories.
+# Each rule sets either a line limit or a token budget.
+#
 # [[rules]]
-# path = "**/*.ext"
+# path = "**/*.rs"
 # max_lines = 300
 #
 # [[rules]]
-# path = "some/path/**/*"
-# max_lines = 1000
+# path = "prompts/**/*.md"
+# max_tokens = 8000
 """
 
 priv fn ignore_cache(root: str) needs { std.sys.Fs } fails { std.sys.IoError } {

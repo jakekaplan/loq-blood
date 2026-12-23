@@ -94,7 +94,7 @@ priv fn finish(cfg: Config, move batch: Batch, move errors: Vec<str>) -> Report 
     move report
 }
 
-/// Config maintenance always inspects current contents without a cache.
+/// Commands that edit limits always read the current files and skip the cache.
 pub fn scan(cfg: Config, cwd: str, paths: Vec<str>) -> Report needs { std.sys.Fs } {
     let found = resolve_paths(cwd, paths)
     let dirs = std.mem.take(mut found.dirs)
@@ -107,8 +107,8 @@ pub fn scan(cfg: Config, cwd: str, paths: Vec<str>) -> Report needs { std.sys.Fs
 @derive(Copy)
 pub struct ScanOptions { threads: u64 = 1, cache: bool = true }
 
-/// Each worker borrows the read-only cache and owns its report and updates.
-/// Merge after joining so no file read is serialized behind a shared lock.
+/// Each worker reads the shared cache and collects its own results. Merging after
+/// all workers finish keeps locks out of the file reads.
 pub fn check_paths(cfg: Config, cwd: str, paths: Vec<str>, options: ScanOptions) -> Report
     needs { std.sys.Fs, std.tasks.Tasks } {
     let found = resolve_paths(cwd, paths)

@@ -36,8 +36,8 @@ priv fn git(cwd: str, args: Vec<str>, flag: str) -> str needs { std.sys.Process,
     fail Problem { message: "git $command failed: ${result.stderr.trim()}" }
 }
 
-/// Git selects the paths. Like Rust loq, read the current working tree
-/// contents, even for paths selected from the staged diff.
+/// Git selects the paths. Even with --staged, loq checks the contents of each
+/// file in the working tree.
 pub fn git_inputs(cwd: str, reference: Option<str>) -> Inputs
     needs { std.sys.Process, std.sys.Fs } fails { Problem } {
     let flag = if reference.is_some() { "--diff" } else { "--staged" }

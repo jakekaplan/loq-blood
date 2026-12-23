@@ -1,4 +1,4 @@
-"""Exercise the installed CLI with a real filesystem and worker pool."""
+"""Exercise the installed CLI against a real filesystem and worker pool."""
 
 import json
 import os

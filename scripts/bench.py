@@ -1,4 +1,4 @@
-"""Compare uncached release scans. Verify the reports before timing anything."""
+"""Compare uncached release builds after checking that their reports agree."""
 
 import json
 import os

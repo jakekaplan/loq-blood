@@ -1,4 +1,4 @@
-"""Compare release CLIs on pinned Git trees. See benchmarks/README.md."""
+"""Compare Rust and Blood on six repositories at fixed Git revisions."""
 
 import argparse
 import json
@@ -160,18 +160,21 @@ def measure(tree, variants, runs, paths, slots, edit=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--fetch", action="store_true", help="Fetch missing repositories")
-    parser.add_argument("--runs", type=int, default=10)
-    parser.add_argument("--parallel", type=Path, help="Include experimental parallel Blood binary")
+    parser.add_argument("--fetch", action="store_true", help="Fetch any missing repositories")
+    parser.add_argument("--runs", type=int, default=10,
+                        help="Timed runs per variant after two warmups (default %(default)s)")
+    parser.add_argument("--parallel", type=Path, help="Include the experimental parallel Blood binary")
     parser.add_argument("--parity", action="store_true",
-                        help="Compare both warm caches and Blood with four workers")
+                        help="Compare both CLIs with and without warm caches, "
+                             "plus uncached Blood with four workers")
     parser.add_argument("--one-edit", action="store_true",
-                        help="Compare warmed caches after one file changes per run")
+                        help="Compare warm caches with one file changed on each run")
     parser.add_argument("--rust-controls", action="store_true",
-                        help="Include Rayon with one worker and warmed Rust disk cache")
+                        help="Also time Rust with one Rayon thread and Rust with a warm cache")
     parser.add_argument("--readme-only", action="store_true",
-                        help="Time one explicit file per repo instead of walking the tree")
-    parser.add_argument("--output", type=Path)
+                        help="Check only the top-level README in each repository")
+    parser.add_argument("--output", type=Path,
+                        help="Write raw timings and file counts to this JSON file")
     args = parser.parse_args()
     if args.runs < 1:
         parser.error("runs must be positive")

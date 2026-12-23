@@ -1,4 +1,4 @@
-"""Run the upstream test suite in an isolated source tree against the Blood executable."""
+"""Run the Rust suite in a temporary directory. CLI tests invoke the Blood binary."""
 
 import os
 import subprocess

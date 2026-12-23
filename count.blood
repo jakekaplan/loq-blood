@@ -7,8 +7,8 @@ pub fn Counts.tokens(c: Counts) -> u64 {
     if c.bytes == 0 { 0 } else { 1 + (c.bytes - 1) / 4 }
 }
 
-/// Only the first 8 KiB participate in binary detection. Count bytes directly
-/// so that even non-UTF-8 inputs get the same budget as the Rust CLI.
+/// Check the first 8 KiB for a NUL byte. Counting bytes directly keeps token
+/// estimates consistent with Rust, even for non-UTF-8 files.
 pub fn inspect(path: str) -> Option<Counts> needs { std.sys.Fs } fails { std.sys.IoError } {
     let fd = std.sys.Fs.open(path, .Read)?
     defer std.sys.Fs.close_quiet(move fd)

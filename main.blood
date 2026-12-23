@@ -4,19 +4,19 @@ pub const VERSION: str = "0.1.0"
 
 @derive(cli.Command)
 pub struct Check {
-    @cli.Command(short: "v", help: "Show matched rules and skipped paths")
+    @cli.Command(short: "v", help: "Show matched rules and skipped files")
     verbose: bool,
-    @cli.Command(help: "Choose text or json", default: "text")
+    @cli.Command(help: "Choose the output format (text or json)", default: "text")
     output_format: str,
-    @cli.Command(help: "Bypass the persistent file cache")
+    @cli.Command(help: "Skip reading and writing .loq_cache")
     no_cache: bool,
-    @cli.Command(help: "Workers for directory walks and file checks (1-32)", default: "1")
+    @cli.Command(help: "Workers for scanning and checking files (1-32)", default: "1")
     threads: u64,
-    @cli.Command(help: "Check staged paths across the Git repository")
+    @cli.Command(help: "Check the working copy of each staged file")
     staged: bool,
-    @cli.Command(help: "Check paths changed relative to a Git ref")
+    @cli.Command(help: "Check files that differ from a Git ref")
     diff: Option<str>,
-    @cli.Command(positional: true, help: "Paths to check, or - for paths on stdin")
+    @cli.Command(positional: true, help: "Paths to check, or - to read paths from stdin")
     paths: Vec<str>,
 }
 
@@ -82,8 +82,8 @@ pub fn run(args: Check) -> u8
     status
 }
 
-/// Accept the explicit "check" and the default invocation. After "--" even
-/// a dash is a filename, so it must never trigger a read from stdin.
+/// Accept both an explicit "check" and the default invocation. After "--", a lone
+/// dash names a file instead of reading paths from stdin.
 pub fn arguments(argv: Vec<str>) -> Vec<str> {
     let args: Vec<str> = []
     let command = true

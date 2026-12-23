@@ -21,8 +21,8 @@ pub struct Change {
     kind: ChangeKind,
 }
 
-/// Ignore line exceptions when measuring how far a file exceeds its ordinary
-/// budget. Keep glob rules and every token rule, including token defaults.
+/// Baseline and tighten measure files without per-file line limits.
+/// Glob rules and all token budgets still apply.
 priv fn ordinary_limits(cfg: Config, threshold: Option<u64>) -> Config {
     let normal = Config { root: cfg.root.clone(), exclude: cfg.exclude.clone(), gitignore: cfg.gitignore }
     let fallback = cfg.fallback ?? Limit { metric: .Lines, max: 500 }
@@ -56,8 +56,8 @@ priv fn within(scope: str, path: str) -> bool {
     scope.is_empty() || scope == "." || scope == path || path.starts_with("$scope/")
 }
 
-/// Collect first, then edit. A removal must never shift the index of a
-/// different rule before its update has been applied.
+/// Plan all changes before editing. Removing a rule shifts the indices of the rules
+/// that follow it.
 pub fn plan_changes(cfg: Config, cwd: str, req: Request) -> Vec<Change>
     needs { std.sys.Fs } fails { Problem } {
     let scope = std.path.relative(cfg.root, cwd)

@@ -1,4 +1,4 @@
-"""Compare the local executable with Rust loq. Neither CLI writes its cache."""
+"""Compare Rust and Blood check results with both caches disabled."""
 
 import json
 import os

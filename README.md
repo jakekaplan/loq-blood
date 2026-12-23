@@ -1,14 +1,19 @@
 # loq in Blood
 
-A native [Blood](https://github.com/anomalyco/blood#get-started) port of
-[loq](https://github.com/jakekaplan/loq). Enforce line limits and approximate
-token budgets, set a baseline for an existing project, and tighten limits as
-files shrink. All five commands run in Blood.
+`loq` checks each file against a line limit or a token budget.
+This [Blood](https://github.com/anomalyco/blood#get-started) port supports all
+five commands from [Rust loq](https://github.com/jakekaplan/loq).
 
-## Build and try it
+Suppose you want a 500-line limit, but `server.rs` already has 730 lines.
+Run `loq baseline` to give that file a 730-line limit. Adding one more line
+will fail the check. As you split up the file, `loq tighten` lowers its
+limit and removes the exception once the file fits the project default.
 
-Install Blood 0.0.19 using the [Blood setup instructions](https://github.com/anomalyco/blood#get-started).
-From this checkout, run the following commands.
+## Build and run it
+
+Install Blood 0.0.19 with the
+[Blood setup instructions](https://github.com/anomalyco/blood#get-started), then
+run these commands from the root of this checkout. The build creates `./loq`.
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
@@ -16,58 +21,79 @@ blood pkg fetch
 blood check
 blood test
 blood build -o ./loq
-./loq check .
-./loq check --output-format json count.blood
-printf 'count.blood\nscan.blood\n' | ./loq check -
+./loq check --no-cache .
 ```
 
-To see how the commands work together, try this in a temporary directory.
-The first check reports a violation. The second passes with the exact rule
-that `baseline` added. After the file shrinks, `tighten` removes the rule.
+## Try all five commands
+
+This example runs in a temporary directory. The first check exits with
+status 1 because `demo.txt` exceeds the default limit by one line.
 
 ```sh
-bin="$PWD/loq"
 (
-  cd "$(mktemp -d)" || exit 1
+  set -e
+  bin="$PWD/loq"
+  demo=$(mktemp -d)
+  cd "$demo"
   "$bin" init
-  printf 'default_max_lines = 2\n' > loq.toml
-  printf 'one\ntwo\nthree\n' > demo.txt
-  "$bin" check -v
-  "$bin" baseline
-  cat loq.toml
-  "$bin" check
-  printf 'one\n' > demo.txt
-  "$bin" tighten
-  cat loq.toml
+  seq 501 > demo.txt
+  "$bin" check -v || test "$?" -eq 1
+
+  "$bin" baseline                 # Give demo.txt a 501-line limit.
+  "$bin" check                    # The same file now passes.
+  echo 502 >> demo.txt
+  "$bin" relax --extra 8 demo.txt # Allow 8 more lines, for a limit of 510.
+  seq 400 > demo.txt
+  "$bin" tighten                  # The default now covers demo.txt.
 )
 ```
 
-## Commands
+`baseline` adds this rule to `loq.toml`. In the example, `relax` changes
+`max_lines` to 510, and `tighten` removes the rule once the file shrinks to
+400 lines.
 
-| Command | Behavior |
+```toml
+[[rules]]
+path = "demo.txt"
+max_lines = 501
+```
+
+## Command reference
+
+Use `./loq` from this checkout or `loq` after
+[installing a local wheel](#install-a-local-wheel).
+
+| Command | What it does |
 |---|---|
-| `loq check [PATH ...]` | Scan files or directories. Bare `loq` checks the current directory. Use `-` for newline-separated paths on stdin. |
-| `loq init` | Create `loq.toml` in the current directory. Refuse to overwrite an existing config. Add `.loq_cache` to an existing `.gitignore`. |
-| `loq baseline [--threshold N]` | Set exact line limits for files over their ordinary budget. Update or remove previous exceptions in scope. |
-| `loq relax [--extra N] [FILE ...]` | Raise limits for current line violations, optionally adding headroom. `--buffer` is an alias for `--extra`. |
-| `loq tighten [--threshold N]` | Lower or remove existing exact line limits. Never increase them. |
+| `loq check [PATH ...]` | Checks files or directories. Bare `loq` checks the current directory. `-` reads newline-separated paths from stdin. |
+| `loq init` | Creates `loq.toml` unless it already exists. Adds `.loq_cache` to an existing `.gitignore`. |
+| `loq baseline [--threshold N]` | Records current line counts for oversized files. Updates or removes existing exceptions under the current directory. |
+| `loq relax [--extra N] [FILE ...]` | Raises limits for files that exceed their line budget. Use `--extra N` or `--buffer N` to allow another `N` lines. |
+| `loq tighten [--threshold N]` | Lowers or removes per-file line limits. Never raises them. |
 
-The last four commands write configuration. Run them in the project or
-subdirectory you want to manage. The maintenance commands read current file
-contents and preserve token rules and glob rules. Use `[[rules]]` tables for
-editable exceptions.
+`baseline`, `relax`, and `tighten` read the current files and edit per-file
+line limits in `loq.toml`. They leave glob rules and token budgets intact.
+`--threshold N` overrides the default line limit for a single scan. If you
+omit the file list, `relax` checks the current directory.
 
-`check --staged` and `check --diff HEAD` select paths across a Git repository
-and inspect their current working tree contents. Choose one Git mode and
-omit path operands. Use `-v` to see rule matches and binary skips.
-A clean check exits 0. Violations exit 1. Configuration and usage errors
-exit 2. A missing explicit path is an error. A missing stdin path is a warning.
+## Choose what to check
 
-## Configure limits
+```sh
+./loq check --output-format json count.blood
+printf 'count.blood\nscan.blood\n' | ./loq check -
+./loq check --staged
+./loq check --diff HEAD
+```
 
-The closest `loq.toml` in or above the current directory wins. Git modes
-start at the repository root. Without a config, the default is 500 lines.
-A config without a default checks only paths covered by a rule.
+- `--staged` and `--diff HEAD` select paths across the Git repository and check
+  the contents on disk, including any unstaged edits. Use one Git mode at a
+  time, without paths or stdin.
+- `-v` shows rule matches and skipped binary files.
+- A clean check exits 0, violations exit 1, and configuration or usage errors
+  exit 2. A missing path on the command line is an error. A missing path on
+  stdin produces a warning.
+
+## Configure limits and ignores
 
 ```toml
 default_max_lines = 500
@@ -84,39 +110,65 @@ path = "prompts/**/*.md"
 max_tokens = 8000
 ```
 
-Globs are relative to the config directory. The last matching rule wins.
-Use one metric per limit. Tokens are estimated as bytes divided by four,
-rounded up. Explicit files bypass `.gitignore` and still honor `exclude`.
+- The closest `loq.toml` in or above the current directory wins. Git modes start
+  looking at the repository root.
+- Without a config, the limit is 500 lines. A config with no default only checks
+  paths that a rule covers.
+- Globs are relative to the config directory, and the last matching rule wins.
+  Each limit uses either lines or tokens.
+- `loq` estimates tokens as bytes divided by four, rounded up.
+- Explicitly named files bypass `.gitignore`, but `exclude` still applies.
 
-## Caching and concurrency
+## Tune caching and concurrency
 
-`check` caches successful measurements and binary skips in `.loq_cache`
-alongside the config or in the scan root. Reuse requires a matching config,
-file size, inode and timestamps. Corrupt or outdated caches are rebuilt.
-Use `--no-cache` to skip both reads and writes. Rust and Blood use different
-config fingerprints, so switching implementations rebuilds the cache.
+- `check` stores line or token counts and flags binary files in `.loq_cache`.
+  The cache lives next to `loq.toml` or in the scan root if there's no config.
+  Reuse requires a match on the config, file size, inode, and timestamps.
+- `loq` rebuilds corrupt or outdated caches. Rust and Blood fingerprint configs
+  differently, so switching between them also rebuilds the cache.
+- `--no-cache` skips cache reads and writes.
+- Scans use one worker by default. Run `./loq check --threads 4` to walk
+  directories and inspect files in parallel. You can use 1 to 32 workers.
 
-The default uses a single worker. Try `./loq check --threads 4` to parallelize
-directory traversal and file inspection with Blood's task pool. The allowed
-range is 1–32. See [measurements on six repositories](benchmarks/README.md)
-for uncached checks, repeat checks and checks following an edit.
+See the [benchmarks on six repositories](benchmarks/README.md) for timings
+with the cache disabled, on repeat checks, and after editing one file.
 
-## Read the implementation
+## Install a local wheel
 
-* [count.blood](count.blood) counts line breaks and bytes in 8 KiB chunks.
-  [Its tests](count_tests.blood) replace the filesystem with `std.sys.MemFs`.
-* [commands.blood](commands.blood) dispatches commands. [main.blood](main.blood)
-  selects inputs and supplies `std.tasks.PoolTasks`.
-* [paths.blood](paths.blood) discovers files. [scan.blood](scan.blood) merges
-  worker reports and updates the [cache](cache.blood) after workers finish.
-* [limits.blood](limits.blood) plans changes. [edit.blood](edit.blood) updates
-  the TOML and validates the result before replacing the config.
+You'll need Blood and Python with pip on macOS or Linux. The distribution is
+named `loq-blood` and installs the native `loq` command. A separate environment
+avoids collisions with a Rust installation.
 
-## Compatibility tests
+```sh
+python3 -m pip wheel --no-deps . -w dist
+python3 -m venv .venv
+.venv/bin/python -m pip install --no-index dist/*.whl
+. .venv/bin/activate
+loq --version
+```
 
-Use [Rust loq 0.2.0](https://github.com/jakekaplan/loq/tree/b20f9da53d771af3e3a767b64c2d6f25e1bd4c75)
-in `../loq`, or set `LOQ_SOURCE` to its Git checkout. These commands assume
-the Blood executable was built above.
+The [pre-commit hook](.pre-commit-hooks.yaml) builds from source with the same
+backend, so Blood must be on `PATH` when you install the hook. CI builds and
+tests local wheels on macOS and Linux. It skips Windows and doesn't publish
+to PyPI.
+
+## Work on the code
+
+- [count.blood](count.blood) counts line breaks and bytes in 8 KiB chunks.
+  [Its tests](count_tests.blood) swap the filesystem for `std.sys.MemFs`.
+- [commands.blood](commands.blood) dispatches commands, while
+  [main.blood](main.blood) selects inputs and supplies `std.tasks.PoolTasks`.
+- [paths.blood](paths.blood) finds files. [scan.blood](scan.blood) merges worker
+  reports and updates the [cache](cache.blood) after workers finish.
+- [limits.blood](limits.blood) plans limit changes.
+  [edit.blood](edit.blood) updates the TOML and validates it before replacing
+  your config.
+
+### Test compatibility with Rust loq
+
+Build `./loq` first. You'll also need Python, Cargo, and a Git checkout of
+[Rust loq 0.2.0](https://github.com/jakekaplan/loq/tree/b20f9da53d771af3e3a767b64c2d6f25e1bd4c75)
+in `../loq`, or you can point `LOQ_SOURCE` at one elsewhere.
 
 ```sh
 blood lint
@@ -129,32 +181,15 @@ python3 scripts/compare.py
 python3 scripts/upstream.py
 ```
 
-[The upstream runner](scripts/upstream.py) copies tracked Rust sources into a
-temporary directory and redirects the CLI test launcher to the Blood binary.
-The 116 integration tests use the original assertions and snapshots. The 213
-Rust unit tests exercise the reference libraries. Blood has its own native
-tests, including in-memory equivalents of many of those cases. The reference
-checkout stays untouched.
-
-[Direct comparison](scripts/compare.py) checks text, JSON, stderr and exit
-status on 56 cases, ignoring the JSON version. Blood counts overlapping
-`file` and `.` operands once, covered by a separate regression test. Unusual
-globs, ignore files, non-UTF-8 paths, diagnostic wording and terminal styling
-can still differ.
-
-## Install via a local wheel
-
-Building a wheel requires Blood and Python with pip on macOS or Linux.
-The distribution is named `loq-blood` and installs the native `loq` command.
-Use a separate environment to avoid colliding with a Rust installation.
-
-```sh
-python3 -m pip wheel --no-deps . -w dist
-python3 -m venv .venv
-.venv/bin/python -m pip install --no-index dist/*.whl
-.venv/bin/loq --version
-```
-
-The [pre-commit hook](.pre-commit-hooks.yaml) builds from source with the
-same backend. Blood must be available on PATH when the hook is installed.
-Windows builds and publishing wheels to PyPI are outside the current CI jobs.
+- [The upstream runner](scripts/upstream.py) copies tracked Rust sources to a
+  temporary directory and points the CLI test launcher at the Blood binary, so
+  your reference checkout stays untouched. Its 116 integration tests keep the
+  original assertions and snapshots.
+- The 213 Rust unit tests exercise the reference libraries. Blood has
+  its own native tests, including in-memory equivalents of many of those cases.
+- [The direct comparison](scripts/compare.py) checks text, JSON, stderr, and exit
+  status across 56 cases. It ignores the `version` field in JSON.
+- When `file` and `.` select the same file, Blood counts it once. A separate
+  regression test covers this difference. Unusual globs, ignore files,
+  non-UTF-8 paths, diagnostic wording, and terminal styling can still differ
+  from Rust loq.

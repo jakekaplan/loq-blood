@@ -43,7 +43,7 @@ def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):
                 "Metadata-Version: 2.4\n"
                 "Name: loq-blood\n"
                 f"Version: {version}\n"
-                "Summary: Enforce file line and token budgets with Blood\n"
+                "Summary: Check files against line limits and estimated token budgets with Blood\n"
                 "License-Expression: MIT\n"
                 "License-File: LICENSE\n"
                 "Project-URL: Source, https://github.com/jakekaplan/loq-blood\n"

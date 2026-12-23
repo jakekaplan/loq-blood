@@ -1,6 +1,6 @@
 namespace loq
 
-/// The metric for a path is fixed by the config fingerprint. None means binary.
+/// The config determines the metric for each path. None marks a binary file.
 @derive(Copy, Eq)
 pub struct Cached {
     mtime_secs: u64,
@@ -83,7 +83,7 @@ pub fn encode_cache(cache: Cache) -> str {
     std.json.Writer.finish(move w)
 }
 
-/// A corrupt, stale or unreadable cache is a miss, never a failed check.
+/// Treat a corrupt, stale or unreadable cache as a miss. It must never fail a check.
 pub fn load_cache(cfg: Config) -> Cache needs { std.sys.Fs } {
     let hash = std.hash.fnv1a(cfg.source ?? DEFAULT_CONFIG)
     let path = std.path.join(cfg.root, ".loq_cache")

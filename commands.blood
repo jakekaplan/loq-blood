@@ -1,46 +1,46 @@
 namespace loq
 
 pub const HELP: str = """
-Enforce file line limits and approximate token budgets.
+Check files against line limits and estimated token budgets.
 
 Usage: loq [OPTIONS] [COMMAND]
 
 Commands:
   check      Check files or directories (default)
   init       Create loq.toml in the current directory
-  baseline   Match exact limits to the current line counts
-  relax      Raise limits for files that exceed their budget
-  tighten    Lower or remove existing exact limits
+  baseline   Record current line counts for oversized files
+  relax      Raise limits to fit files that exceed their line budgets
+  tighten    Lower or remove per-file line limits
 
 Options:
-  -v, --verbose  Show rule matches and skipped files
+  -v, --verbose  Show matched rules and skipped files during checks
   -h, --help     Show help for this command
   -V, --version  Show the version
 
-Run loq check --help for path, Git and output options.
+Run loq check --help for path, Git, cache, and output options.
 """
 
 @derive(cli.Command, Copy)
 priv struct InitArgs {
-    @cli.Command(short: "v", help: "Show additional information")
+    @cli.Command(short: "v", help: "Only affects the check command")
     verbose: bool,
 }
 
 @derive(cli.Command, Copy)
 priv struct ThresholdArgs {
-    @cli.Command(short: "v", help: "Show additional information")
+    @cli.Command(short: "v", help: "Only affects the check command")
     verbose: bool,
-    @cli.Command(help: "Override the default line threshold")
+    @cli.Command(help: "Override the default line limit for this scan")
     threshold: Option<u64>,
 }
 
 @derive(cli.Command)
 priv struct RelaxArgs {
-    @cli.Command(short: "v", help: "Show additional information")
+    @cli.Command(short: "v", help: "Only affects the check command")
     verbose: bool,
-    @cli.Command(help: "Extra lines allowed above the current count", default: "0")
+    @cli.Command(help: "Allow extra lines above the current count (alias --buffer)", default: "0")
     extra: u64,
-    @cli.Command(positional: true, help: "Files to relax (defaults to the current directory)")
+    @cli.Command(positional: true, help: "Files to update (default is the current directory)")
     files: Vec<str>,
 }
 

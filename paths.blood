@@ -10,8 +10,8 @@ priv fn reserved(name: str) -> bool {
     name == ".git" || name == ".loq_cache" || name == "loq.toml"
 }
 
-/// An explicitly named file bypasses ignore files. Configuration excludes
-/// still apply later, using the same key as the budget selector.
+/// Explicit files bypass ignore files. The scan still applies config exclusions to
+/// the same relative path used to select a limit.
 pub fn resolve_paths(cwd: str, paths: Vec<str>) -> Paths needs { std.sys.Fs } {
     let found = Paths {}
     for raw in paths {
@@ -50,8 +50,8 @@ pub fn walk_dirs(mut found: Paths, roots: Vec<str>, gitignore: bool, depth: u64)
     for path in walker.all_errors() { found.errors.push(path.clone()) }
 }
 
-/// Split at directory boundaries. Each new walk replays ancestor ignore
-/// files, so a rule in the repository root still applies in a worker.
+/// Split the walk at directory boundaries. Each worker reads ignore files in parent
+/// directories so rules at the repository root still apply.
 pub fn walk_parallel(mut found: Paths, gitignore: bool, workers: u64)
     needs { std.sys.Fs, std.tasks.Tasks } {
     let roots = std.mem.take(mut found.dirs)
