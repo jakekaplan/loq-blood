@@ -126,7 +126,11 @@ max_tokens = 8000
 - Without a config, the limit is 500 lines. A config with no default only checks
   paths that a rule covers.
 - Globs are relative to the config directory, and the last matching rule wins.
-  Each limit uses either lines or tokens.
+  Each limit uses either lines or tokens. Use `[0-9]` for a digit. As in Rust
+  loq, `[[:digit:]]` has no special meaning as a POSIX character class.
+- You can write rules as `[[rules]]` tables or an inline array such as
+  `rules = [{ path = "src/*.rs", max_lines = 300 }]`. The commands that edit
+  limits keep the existing form, including when you start with `rules = []`.
 - `blooq` estimates tokens as bytes divided by four, rounded up.
 - Explicitly named files bypass `.gitignore`, but `exclude` still applies.
 

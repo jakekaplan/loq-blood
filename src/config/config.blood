@@ -8,7 +8,7 @@ pub enum Metric { Lines, Tokens }
 @derive(Copy)
 pub struct Limit { metric: Metric, max: u64 }
 
-pub struct Rule { paths: Vec<str>, limit: Limit }
+pub struct Rule { paths: Vec<Pattern>, limit: Limit }
 pub struct Decision { limit: Limit, source: str }
 
 pub struct Config {
@@ -16,7 +16,7 @@ pub struct Config {
     source: Option<str> = .None,
     fallback: Option<Limit> = .Some(Limit { metric: .Lines, max: 500 }),
     rules: Vec<Rule> = [],
-    exclude: Vec<str> = [],
+    exclude: Vec<Pattern> = [],
     gitignore: bool = true,
     guidance: Option<str> = .None,
 }
@@ -29,8 +29,8 @@ pub fn Config.decide(cfg: Config, path: str) -> Option<Decision> {
         i -= 1
         let rule = cfg.rules[i]
         for pattern in rule.paths {
-            if walk.glob_at(pattern, 0, path, 0, .Sensitive) {
-                return .Some(Decision { limit: rule.limit, source: pattern.clone() })
+            if pattern.matches(path) {
+                return .Some(Decision { limit: rule.limit, source: pattern.source.clone() })
             }
         }
     }
@@ -42,7 +42,7 @@ pub fn Config.decide(cfg: Config, path: str) -> Option<Decision> {
 
 pub fn Config.excludes(cfg: Config, path: str) -> bool {
     for pattern in cfg.exclude {
-        if walk.glob_at(pattern, 0, path, 0, .Sensitive) { return true }
+        if pattern.matches(path) { return true }
     }
     false
 }
@@ -54,12 +54,12 @@ priv fn keys(table: toml.Value, allowed: Vec<str>, source: str) fails { Problem 
     }
 }
 
-priv fn strings(value: toml.Value, key: str) -> Vec<str> fails { Problem } {
+priv fn patterns(value: toml.Value, key: str) -> Vec<Pattern> fails { Problem } {
     let .Array { items } = value else { fail Problem { message: "$key must be an array" } }
-    let result: Vec<str> = []
+    let result: Vec<Pattern> = []
     for item in items {
         let .Str { v } = item else { fail Problem { message: "$key expects strings" } }
-        result.push(v.clone())
+        result.push(parse_pattern(v)?)
     }
     result
 }
@@ -88,14 +88,13 @@ priv fn limit_for(table: toml.Value, prefix: str) -> Option<Limit> fails { Probl
 priv fn parse_rule(table: toml.Value, source: str) -> Rule fails { Problem } {
     keys(table, ["path", "max_lines", "max_tokens"], source)?
     let .Some(path) = table.get("path") else { fail Problem { message: "rule is missing path" } }
-    let paths: Vec<str> = match path {
-        .Str { v } => [v.clone()],
-        _ => strings(path, "path")?,
+    let paths: Vec<Pattern> = match path {
+        .Str { v } => [parse_pattern(v)?],
+        _ => patterns(path, "path")?,
     }
     let .Some(limit) = limit_for(table, "")? else {
         fail Problem { message: "rule must set max_lines or max_tokens" }
     }
-    for pattern in paths { validate_pattern(pattern)? }
     Rule { paths, limit }
 }
 
@@ -108,8 +107,7 @@ pub fn parse_config(root: str, text: str) -> Config fails { Problem } {
     // An existing config with no default only checks files covered by a rule.
     let cfg = Config { root: root.clone(), fallback: limit_for(table, "default_")? }
     cfg.source = .Some(text.clone())
-    if table.get("exclude") is .Some(value) { cfg.exclude = strings(value, "exclude")? }
-    for pattern in cfg.exclude { validate_pattern(pattern)? }
+    if table.get("exclude") is .Some(value) { cfg.exclude = patterns(value, "exclude")? }
     if table.get("respect_gitignore") is .Some(value) {
         let .Bool { v } = value else { fail Problem { message: "respect_gitignore expects a boolean" } }
         cfg.gitignore = v

@@ -80,6 +80,70 @@ priv fn change_ops(mut changes: Vec<Change>) -> Vec<toml.EditOp> {
     move ops
 }
 
+priv fn space_start(text: str, end: u64) -> u64 {
+    let pos = end
+    while pos > 0 && (text.byte(pos - 1) == ' ' || text.byte(pos - 1) == '\t') { pos -= 1 }
+    pos
+}
+
+/// Inline arrays cannot be extended with [[rules]]. Use the parsed spans so
+/// quoted keys, nested path arrays and comments containing ']' stay intact.
+priv fn append_inline(text: str, arr: toml.CstArray, changes: Vec<Change>, nl: str) -> str {
+    let insert = space_start(text, arr.span.end - 1)
+    let out = ""
+    let pos = 0u64
+    let indent = "  "
+    if !arr.items.is_empty() {
+        let last = arr.items[arr.items.len() - 1]
+        if last.comma_span.is_none() {
+            // A comment after the last value must follow the comma.
+            pos = last.value_span.end
+            out.push(text[0..pos])
+            out.push(",")
+        }
+        let start = space_start(text, last.value_span.start)
+        if text.byte(start - 1) == '\n' { indent = text[start..last.value_span.start].clone() }
+    }
+    out.push(text[pos..insert])
+    let separator = if arr.items.is_empty() { "" } else { " " }
+    for change in changes {
+        if change.kind != .Added { continue }
+        if arr.multiline {
+            if !out.ends_with("\n") { out.push(nl) }
+            out.push(indent)
+        } else {
+            out.push(separator)
+            separator = ", "
+        }
+        let path = toml.format_toml_string(escape_path(change.path))
+        out.push("{ path = $path, max_lines = ${change.after} }")
+        if arr.multiline { out.push(",") }
+    }
+    if arr.multiline { out.push(nl) }
+    out.push(text[insert..text.len()])
+    move out
+}
+
+priv fn append_rules(move text: str, changes: Vec<Change>) -> str fails { Problem } {
+    let doc = try { toml.parse_cst_bytes_with(text, .V1_1)? } catch {
+        toml.Error { msg, .. } => fail Problem { message: "invalid TOML: $msg" },
+    }
+    let nl = if doc.crlf { "\r\n" } else { "\n" }
+    for item in doc.sections[0].items {
+        let .Entry(entry) = item else { continue }
+        if entry.keys.len() == 1 && entry.keys[0].name == "rules" && entry.value is .Array(arr) {
+            return append_inline(text, arr, changes, nl)
+        }
+    }
+    for change in changes {
+        if change.kind != .Added { continue }
+        let path = toml.format_toml_string(escape_path(change.path))
+        if !text.ends_with("\n") { text.push(nl) }
+        text.push("${nl}[[rules]]${nl}path = $path${nl}max_lines = ${change.after}$nl")
+    }
+    move text
+}
+
 pub fn edit_limits(text: str, mut changes: Vec<Change>) -> str fails { Problem } {
     let ops = change_ops(mut changes)
     let out = try { toml.edit(text, ops)? } catch {
@@ -87,18 +151,8 @@ pub fn edit_limits(text: str, mut changes: Vec<Change>) -> str fails { Problem }
         toml.EditError.NotFound { path } => fail Problem { message: "missing rule $path" },
         toml.EditError.Parse { error } => fail Problem { message: "invalid TOML: ${error.msg}" },
     }
-    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" }
-    // All additions have no index and are sorted lexically by change_ops.
-    for change in changes {
-        if change.kind != .Added { continue }
-        let quoted = std.bytes.Bytes.new()
-        toml.write_toml_basic_str(mut quoted, escape_path(change.path))
-        let path = try { quoted.to_str()? } catch {
-            std.Malformed { .. } => fail Problem { message: "invalid path encoding" }
-        }
-        if !out.ends_with("\n") { out.push(nl) }
-        out.push("${nl}[[rules]]${nl}path = $path${nl}max_lines = ${change.after}$nl")
-    }
+    // Only updates and removals have an index and produce an edit operation.
+    if ops.len() < changes.len() { out = append_rules(move out, changes)? }
     // Never write an invalid document, even if the source used an unusual layout.
     let _ = parse_config(".", out)?
     move out

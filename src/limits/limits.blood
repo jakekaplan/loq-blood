@@ -34,7 +34,7 @@ priv fn ordinary_limits(cfg: Config, threshold: Option<u64>) -> Config {
     for rule in cfg.rules {
         let keep = rule.limit.metric == .Tokens
         for pattern in rule.paths {
-            if literal_path(pattern).is_none() { keep = true; break }
+            if literal_path(pattern.source).is_none() { keep = true; break }
         }
         if keep { normal.rules.push(rule.clone()) }
     }
@@ -46,7 +46,7 @@ priv fn exact_rules(cfg: Config) -> Map<str, u64> {
     for i in 0..cfg.rules.len() {
         let rule = cfg.rules[i]
         if rule.limit.metric == .Lines && rule.paths.len() == 1 {
-            if literal_path(rule.paths[0]) is .Some(path) { indexes.insert(path, i) }
+            if literal_path(rule.paths[0].source) is .Some(path) { indexes.insert(path, i) }
         }
     }
     move indexes

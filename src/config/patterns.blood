@@ -27,7 +27,15 @@ pub fn literal_path(pattern: str) -> Option<str> {
     .Some(path.strip_prefix("./") ?? path)
 }
 
-pub fn validate_pattern(pattern: str) fails { Problem } {
+/// Keep the configured spelling for reports and exact-path edits.
+pub struct Pattern { source: str, glob: str }
+
+pub fn Pattern.matches(pattern: Pattern, path: str) -> bool {
+    walk.glob_at(pattern.glob, 0, path, 0, .Sensitive)
+}
+
+pub fn parse_pattern(pattern: str) -> Pattern fails { Problem } {
+    let glob = ""
     let in_class = false
     let allow_negation = false
     let has_start = false
@@ -36,6 +44,10 @@ pub fn validate_pattern(pattern: str) fails { Problem } {
     let escaped = false
     let groups = 0u64
     for c in pattern.chars() {
+        // globset treats '[' and '\' literally inside a class. Escape them for
+        // walk so it won't interpret nested [:digit:] or consume the next byte.
+        if in_class && (c == '[' || c == '\\') { glob.push("\\") }
+        std.text.push_char(mut glob, std.text.Char(c))
         if in_class {
             // After an optional negation, a leading ']' or '-' is literal.
             let negate = allow_negation && (c == '!' || c == '^')
@@ -69,6 +81,7 @@ pub fn validate_pattern(pattern: str) fails { Problem } {
         }
     }
     if escaped || in_class || groups != 0 { fail Problem { message: "invalid glob '$pattern'" } }
+    Pattern { source: pattern.clone(), glob }
 }
 
 pub fn key_error(key: str, allowed: Vec<str>, source: str) -> Problem {

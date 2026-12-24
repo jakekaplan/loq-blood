@@ -115,7 +115,7 @@ max_lines = 4
         assert cfg.rules.len() == 3
         assert cfg.rules[0].paths.len() == 2
         assert cfg.rules[1].limit.max == 2
-        assert cfg.rules[2].paths[0] == "b[?]"
+        assert cfg.rules[2].paths[0].source == "b[?]"
         let report = scan(cfg, "/a", ["/a"])
         assert report.violations.len() == 1
         assert report.violations[0].limit.metric == .Tokens
@@ -129,5 +129,56 @@ test "relax does not create a config for an empty directory" {
         assert !std.sys.Fs.exists("/a/loq.toml")?
         let _ = manage("/a", Request { action: .Baseline })?
         assert std.sys.Fs.exists("/a/loq.toml")?
+    }
+}
+
+test "baseline, relax and tighten round trip an empty inline rules array" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/a")?
+        std.sys.write_text("/a/loq.toml", "default_max_lines = 1\nrules = [] # keep\n")?
+        std.sys.write_text("/a/file", "a\nb")?
+        let _ = manage("/a", Request { action: .Baseline })?
+        assert discover("/a")?.rules[0].limit.max == 2
+        assert manage("/a", Request { action: .Baseline })? == "✔ No changes needed\n"
+        std.sys.write_text("/a/other", "1\n2\n3")?
+        let _ = manage("/a", Request { action: .Relax, extra: 1 })?
+        assert discover("/a")?.rules[1].limit.max == 4
+        std.sys.write_text("/a/file", "a")?
+        std.sys.write_text("/a/other", "b")?
+        let _ = manage("/a", Request { action: .Tighten })?
+        assert discover("/a")?.rules.is_empty()
+        let text = std.sys.Fs.read_text("/a/loq.toml")?
+        assert text.contains("rules = [")
+        assert text.contains("] # keep")
+    }
+}
+
+test "baseline preserves multiline inline array comments, token budgets and CRLF" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/app")?
+        let text = """
+default_max_lines = 1
+'rules' = [
+  {path = 'gone', max_lines = 5},
+  {path = 'small', max_lines = 4},
+  {path = '*.md', max_tokens = 1} # docs
+] # keep
+fix_guidance = 'rules = []'
+"""
+        std.sys.write_text("/app/loq.toml", text.replace("\n", "\r\n"))?
+        for name in ["small", "b", "a[0]\"x", "doc.md"] {
+            std.sys.write_text("/app/$name", "a\nb\nc")?
+        }
+        let _ = manage("/app", Request { action: .Baseline })?
+        let cfg = discover("/app")?
+        assert cfg.rules.len() == 4
+        assert cfg.rules[0].limit.max == 3
+        assert cfg.rules[1].limit.metric == .Tokens
+        let out = std.sys.Fs.read_text("/app/loq.toml")?
+        assert out.contains("max_tokens = 1}, # docs\r\n")
+        assert out.contains("] # keep\r\nfix_guidance = 'rules = []'")
+        assert !out.replace("\r\n", "").contains("\n")
+        assert scan(cfg, "/app", ["/app"]).violations.len() == 1
+        assert manage("/app", Request { action: .Baseline })? == "✔ No changes needed\n"
     }
 }

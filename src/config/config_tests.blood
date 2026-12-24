@@ -85,6 +85,35 @@ max_tokens = 3
     assert third.limit.metric == .Lines
 }
 
+test "rules and excludes use globset character classes and keep the original rule label" {
+    let cfg = parse_config(".", """
+exclude = ["[[:digit:]].rs", "lib/[0-9].rs"]
+[[rules]]
+path = ["other", "src/[[:digit:]].rs"]
+max_lines = 1
+""")?
+    assert !cfg.excludes("1.rs")
+    assert cfg.excludes("d].rs")
+    assert cfg.excludes("[].rs")
+    assert cfg.excludes("lib/1.rs")
+    assert cfg.decide("src/1.rs").is_none()
+    let .Some(hit) = cfg.decide("src/i].rs") else { assert false; return }
+    assert hit.source == "src/[[:digit:]].rs"
+}
+
+test "negated classes, escaped brackets and literal backslashes follow globset" {
+    let cfg = parse_config(".", """
+exclude = ["[![:alpha:]].txt", "lit/[[]abc[]]", 'slash/[\\]', "[:digit:].rs"]
+""")?
+    assert cfg.excludes("1].txt")
+    assert !cfg.excludes("a].txt")
+    assert !cfg.excludes("1.txt")
+    assert cfg.excludes("lit/[abc]")
+    assert cfg.excludes("slash/\\")
+    assert cfg.excludes("d.rs")
+    assert !cfg.excludes("1.rs")
+}
+
 test "reject incorrect types, invalid glob syntax and conflicting rule metrics" {
     for text in ["respect_gitignore = 1", "exclude = ['x', 1]", "fix_guidance = false",
                  "rules = [1]", "default_max_tokens = 'x'", "default_max_lines = 0.5",

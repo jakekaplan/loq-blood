@@ -186,6 +186,25 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("[[rules]]", self.config.read_text())
         self.assertIn("No changes", self.cli("baseline", cwd=child))
 
+    def test_extend_inline_rules_with_a_trailing_comma_and_nested_paths(self):
+        original = 'default_max_lines = 1\nrules = [{path = ["*.md", "*.txt"], max_tokens = 2},'
+        self.config.write_text(original + "] # keep\n")
+        for name in ("a[0]", "b", "doc.md"):
+            (self.root / name).write_text("a\nb\n")
+        self.cli("baseline")
+        text = self.config.read_text()
+        self.assertTrue(text.startswith(original))
+        self.assertTrue(text.endswith("] # keep\n"))
+        self.assertEqual(self.report("--no-cache")["summary"]["passed"], 3)
+        self.assertIn("No changes", self.cli("baseline"))
+        (self.root / "b").write_text("1\n2\n3\n")
+        self.cli("relax", "--extra", "1", "b")
+        self.assertEqual(self.report("--no-cache")["summary"]["passed"], 3)
+        (self.root / "b").write_text("1\n")
+        self.cli("tighten")
+        self.assertNotIn('path = "b"', self.config.read_text())
+        self.assertEqual(self.report("--no-cache")["summary"]["passed"], 3)
+
     def test_invalid_config_never_modified(self):
         for invalid in (b"\xff", b"[[rules]", b"default_max_lines = -1\n"):
             self.config.write_bytes(invalid)

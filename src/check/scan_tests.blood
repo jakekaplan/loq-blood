@@ -68,7 +68,7 @@ test "gitignore negation, disabled ignores, hardcoded excludes and dot directori
         assert scan(cfg, "/a", ["/a"]).passed == 3
         cfg.gitignore = false
         assert scan(cfg, "/a", ["/a"]).passed == 4
-        cfg.exclude = [".hidden/**", "**/*.log"]
+        cfg.exclude = [parse_pattern(".hidden/**")?, parse_pattern("**/*.log")?]
         assert scan(cfg, "/a", ["/a", "/a/other.log"]).passed == 1
     }
 }

@@ -3,7 +3,7 @@ namespace loq
 test "escaped paths round trip including literal glob classes" {
     for path in ["x", "a[1].txt", "routes/[id]/ß", "x]y", "a[*]?{}", "é", "[ø]"] {
         let pattern = escape_path(path)
-        validate_pattern(pattern)?
+        let _ = parse_pattern(pattern)?
         let .Some(restored) = literal_path(pattern) else { assert false; return }
         assert restored == path
     }
@@ -23,9 +23,9 @@ test "a typo has a suggestion and a broken pattern fails" {
 
 test "invalid ranges, empty negations and nested alternates" {
     for pattern in ["[!]", "[^]", "[z-a]", "[z-0-9]", "{a,{b,c}", "a}", "abc\\"] {
-        assert (try validate_pattern(pattern)).is_err()
+        assert (try parse_pattern(pattern)).is_err()
     }
     for pattern in ["[]]", "[[]", "[-x]", "[x-]", "[!0-9]", "a/{b,{c,d}}", "[\\]"] {
-        validate_pattern(pattern)?
+        let _ = parse_pattern(pattern)?
     }
 }
