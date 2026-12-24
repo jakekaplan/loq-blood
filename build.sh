@@ -8,7 +8,7 @@ if (( $# > 1 )); then
 fi
 
 root=$(cd "$(dirname "$0")" && pwd)
-out=${1:-"$root/loq"}
+out=${1:-"$root/blooq"}
 if [[ "$out" != /* ]]; then
     out="$PWD/$out"
 fi

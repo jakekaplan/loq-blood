@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RUST = ROOT.parent / "loq"
 BINARIES = {
     "Rust": Path(os.getenv("LOQ_RUST", RUST / "target/release/loq")).resolve(),
-    "Blood": ROOT / "loq",
+    "Blood": ROOT / "blooq",
 }
 
 

@@ -179,7 +179,7 @@ def main():
     if args.runs < 1:
         parser.error("runs must be positive")
     rust = Path(os.getenv("LOQ_RUST", ROOT.parent / "loq/target/release/loq")).resolve()
-    variants = {"rust": rust, "blood": ROOT / "loq"}
+    variants = {"rust": rust, "blood": ROOT / "blooq"}
     if args.parity:
         variants.update(blood_4=variants["blood"], rust_cached=rust, blood_cached=variants["blood"])
     if args.parallel:
@@ -189,7 +189,7 @@ def main():
     if args.one_edit:
         if args.parallel or args.parity or args.rust_controls or args.readme_only:
             parser.error("--one-edit is a standalone comparison")
-        variants = {"rust_cached": rust, "blood_cached": ROOT / "loq"}
+        variants = {"rust_cached": rust, "blood_cached": ROOT / "blooq"}
     for binary in variants.values():
         if not binary.is_file():
             parser.error(f"Build {binary} first.")

@@ -1,6 +1,6 @@
 - id: loq
-  name: loq (Blood)
-  entry: loq
+  name: blooq
+  entry: blooq
   language: python
   pass_filenames: false
   always_run: true

@@ -1,4 +1,4 @@
-# Working on loq in Blood
+# Working on blooq
 
 Install [Blood 0.0.19](https://github.com/anomalyco/blood#get-started), Git,
 and Python 3. Run `./test.sh` from the checkout to build and test the CLI.
@@ -29,7 +29,7 @@ export PATH="$HOME/.blood/bin:$PATH"
 ./run.sh check --output-format json src/check/count.blood
 ```
 
-`./build.sh` writes `loq` in the checkout. Pass an output path to put the
+`./build.sh` writes `blooq` in the checkout. Pass an output path to put the
 binary elsewhere. Relative output paths are resolved from the directory
 where you invoke the script. Both build and test scripts accept `BLOOD`
 as the path to a compiler. To run directly from source during development,
@@ -66,7 +66,7 @@ and compares the CLI with Rust.
 
 ## Test compatibility with Rust loq
 
-Build `./loq` first. You'll also need Python, Cargo, and a Git checkout of
+Build `./blooq` first. You'll also need Python, Cargo, and a Git checkout of
 [Rust loq 0.2.0](https://github.com/jakekaplan/loq/tree/b20f9da53d771af3e3a767b64c2d6f25e1bd4c75)
 in `../loq`, or you can point `LOQ_SOURCE` at one elsewhere.
 
@@ -90,3 +90,20 @@ python3 scripts/upstream.py
   regression test covers this difference. Unusual globs, ignore files,
   non-UTF-8 paths, diagnostic wording, and terminal styling can still differ
   from Rust loq.
+
+## Publish a release
+
+Before the first upload, add a [pending publisher](https://pypi.org/manage/account/publishing/)
+on PyPI for project `blooq`. Choose GitHub, owner `jakekaplan`, repository
+`blooq`, workflow `release.yml`, and environment `release`. GitHub Actions
+uses this identity for subsequent uploads too.
+
+1. Set the same version in `package.blood` and `src/main.blood`. Commit and
+   push the changes to `main`, then wait for CI to pass.
+2. Tag that commit and push the tag. For the first release, run
+   `git tag v0.1.0` and `git push origin v0.1.0`.
+3. Watch the [release workflow](https://github.com/jakekaplan/blooq/actions/workflows/release.yml).
+   It checks the tag against the installed package, runs the compatibility
+   suite, and publishes the tested macOS and Linux wheels to PyPI.
+4. In a clean virtual environment, run `python -m pip install blooq` and
+   check `blooq --version`.

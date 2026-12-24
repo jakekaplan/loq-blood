@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get("LOQ_BLOOD", ROOT / "loq")).resolve()
+BINARY = Path(os.environ.get("LOQ_BLOOD", ROOT / "blooq")).resolve()
 
 
 class WorkflowTests(unittest.TestCase):
@@ -158,7 +158,7 @@ class WorkflowTests(unittest.TestCase):
         for count in ("0", "33", "-1", "oops"):
             self.assertIn("threads", self.cli("check", "--threads", count, code=2))
         for command in ("check", "init", "baseline", "tighten", "relax"):
-            self.assertIn("loq " + command, self.cli("help", command))
+            self.assertIn("blooq " + command, self.cli("help", command))
 
     def test_config_edit_round_trip(self):
         self.config.write_bytes(b"default_max_lines = 1 # note\r\n")

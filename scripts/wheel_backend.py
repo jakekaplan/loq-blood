@@ -29,30 +29,30 @@ def platform_tag(binary):
 
 def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):
     with tempfile.TemporaryDirectory() as tmp:
-        binary = Path(tmp) / "loq"
+        binary = Path(tmp) / "blooq"
         subprocess.run([ROOT / "build.sh", binary], cwd=ROOT, check=True)
         version = subprocess.check_output([binary, "--version"], text=True).strip().split()[1]
-        stem = f"loq_blood-{version}"
+        stem = f"blooq-{version}"
         tag = f"py3-none-{platform_tag(binary)}"
         name = f"{stem}-{tag}.whl"
         info = f"{stem}.dist-info"
         with WheelFile(str(Path(wheel_directory) / name), "w") as wheel:
-            wheel.write(str(binary), f"{stem}.data/scripts/loq")
+            wheel.write(str(binary), f"{stem}.data/scripts/blooq")
             wheel.write(str(ROOT / "LICENSE"), f"{info}/licenses/LICENSE")
             wheel.writestr(f"{info}/METADATA", (
                 "Metadata-Version: 2.4\n"
-                "Name: loq-blood\n"
+                "Name: blooq\n"
                 f"Version: {version}\n"
                 "Summary: Check files against line limits and estimated token budgets with Blood\n"
                 "License-Expression: MIT\n"
                 "License-File: LICENSE\n"
-                "Project-URL: Source, https://github.com/jakekaplan/loq-blood\n"
+                "Project-URL: Source, https://github.com/jakekaplan/blooq\n"
                 "Description-Content-Type: text/markdown\n\n"
                 + (ROOT / "README.md").read_text(encoding="utf-8")
             ))
             wheel.writestr(f"{info}/WHEEL", (
                 "Wheel-Version: 1.0\n"
-                "Generator: loq-blood\n"
+                "Generator: blooq\n"
                 "Root-Is-Purelib: false\n"
                 f"Tag: {tag}\n"
             ))

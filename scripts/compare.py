@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RUST = Path(os.getenv("LOQ_SOURCE", ROOT.parent / "loq")).resolve()
 FIXTURES = RUST / "crates/loq_cli/tests/fixtures"
 REFERENCE = Path(os.getenv("LOQ_RUST", RUST / "target/debug/loq")).resolve()
-CANDIDATE = ROOT / "loq"
+CANDIDATE = ROOT / "blooq"
 
 
 def run(binary, directory, args, stdin):

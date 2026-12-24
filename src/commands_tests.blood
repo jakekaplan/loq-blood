@@ -10,7 +10,7 @@ test "help and version leave the working directory untouched" {
         for name in ["check", "init", "baseline", "relax", "tighten"] {
             assert output.contains(name)
         }
-        assert output.ends_with("loq $VERSION\n")
+        assert output.ends_with("blooq $VERSION\n")
         assert !std.sys.Fs.exists("loq.toml")?
         assert !std.sys.Fs.exists(".loq_cache")?
     }

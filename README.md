@@ -1,12 +1,24 @@
-# loq in Blood
+# blooq
 
-`loq` checks each file against a line limit or a token budget.
-This [Blood](https://github.com/anomalyco/blood#get-started) port supports all
-five commands from [Rust loq](https://github.com/jakekaplan/loq).
+`blooq` checks files against line limits and estimated token budgets. It's a
+[Blood](https://github.com/anomalyco/blood#get-started) port of
+[Rust loq](https://github.com/jakekaplan/loq) with the same five subcommands.
+It reads your existing `loq.toml` and installs alongside `loq`.
+
+## Install
+
+```sh
+pip install blooq
+blooq check
+```
+
+Or run `uv tool install blooq` to keep the CLI in its own environment.
+The wheels include the native executable for Apple Silicon Macs and
+glibc-based Linux on x86-64 and ARM64. You only need Blood to build from source.
 
 Suppose you want a 500-line limit, but `server.rs` already has 730 lines.
-Run `loq baseline` to give that file a 730-line limit. Adding one more line
-will fail the check. As you split up the file, `loq tighten` lowers its
+Run `blooq baseline` to give that file a 730-line limit. Adding one more line
+will fail the check. As you split up the file, `blooq tighten` lowers its
 limit and removes the exception once the file fits the project default.
 
 ## Build and run it
@@ -19,8 +31,8 @@ run these commands from the root of this checkout.
 ./run.sh check --no-cache .
 ```
 
-`build.sh` fetches the locked dependencies and builds `./loq`. The launcher
-uses your current directory, so you can also run `/path/to/loq-blood/run.sh`
+`build.sh` fetches the locked dependencies and builds `./blooq`. The launcher
+uses your current directory, so you can also run `/path/to/blooq/run.sh`
 from a different project. It builds the binary if it's missing. After
 editing the source, rerun `./build.sh` or `./test.sh`.
 
@@ -32,7 +44,7 @@ status 1 because `demo.txt` exceeds the default limit by one line.
 ```sh
 (
   set -e
-  bin="$PWD/loq"
+  bin="$PWD/blooq"
   demo=$(mktemp -d)
   cd "$demo"
   "$bin" init
@@ -60,16 +72,15 @@ max_lines = 501
 
 ## Command reference
 
-Use `./loq` from this checkout or `loq` after
-[installing a local wheel](#install-a-local-wheel).
+Use `blooq` after installation or `./blooq` from a source build.
 
 | Command | What it does |
 |---|---|
-| `loq check [PATH ...]` | Checks files or directories. Bare `loq` checks the current directory. `-` reads newline-separated paths from stdin. |
-| `loq init` | Creates `loq.toml` unless it already exists. Adds `.loq_cache` to an existing `.gitignore`. |
-| `loq baseline [--threshold N]` | Records current line counts for oversized files. Updates or removes existing exceptions under the current directory. |
-| `loq relax [--extra N] [FILE ...]` | Raises limits for files that exceed their line budget. Use `--extra N` or `--buffer N` to allow another `N` lines. |
-| `loq tighten [--threshold N]` | Lowers or removes per-file line limits. Never raises them. |
+| `blooq check [PATH ...]` | Checks files or directories. Bare `blooq` checks the current directory. `-` reads newline-separated paths from stdin. |
+| `blooq init` | Creates `loq.toml` unless it already exists. Adds `.loq_cache` to an existing `.gitignore`. |
+| `blooq baseline [--threshold N]` | Records current line counts for oversized files. Updates or removes existing exceptions under the current directory. |
+| `blooq relax [--extra N] [FILE ...]` | Raises limits for files that exceed their line budget. Use `--extra N` or `--buffer N` to allow another `N` lines. |
+| `blooq tighten [--threshold N]` | Lowers or removes per-file line limits. Never raises them. |
 
 `baseline`, `relax`, and `tighten` read the current files and edit per-file
 line limits in `loq.toml`. They leave glob rules and token budgets intact.
@@ -79,10 +90,10 @@ omit the file list, `relax` checks the current directory.
 ## Choose what to check
 
 ```sh
-./loq check --output-format json src/check/count.blood
-printf 'src/check/count.blood\nsrc/check/scan.blood\n' | ./loq check -
-./loq check --staged
-./loq check --diff HEAD
+blooq check --output-format json src/check/count.blood
+printf 'src/check/count.blood\nsrc/check/scan.blood\n' | blooq check -
+blooq check --staged
+blooq check --diff HEAD
 ```
 
 - `--staged` and `--diff HEAD` select paths across the Git repository and check
@@ -116,7 +127,7 @@ max_tokens = 8000
   paths that a rule covers.
 - Globs are relative to the config directory, and the last matching rule wins.
   Each limit uses either lines or tokens.
-- `loq` estimates tokens as bytes divided by four, rounded up.
+- `blooq` estimates tokens as bytes divided by four, rounded up.
 - Explicitly named files bypass `.gitignore`, but `exclude` still applies.
 
 ## Tune caching and concurrency
@@ -124,10 +135,10 @@ max_tokens = 8000
 - `check` stores line or token counts and flags binary files in `.loq_cache`.
   The cache lives next to `loq.toml` or in the scan root if there's no config.
   Reuse requires a match on the config, file size, inode, and timestamps.
-- `loq` rebuilds corrupt or outdated caches. Rust and Blood fingerprint configs
+- `blooq` rebuilds corrupt or outdated caches. Rust and Blood fingerprint configs
   differently, so switching between them also rebuilds the cache.
 - `--no-cache` skips cache reads and writes.
-- Scans use one worker by default. Run `./loq check --threads 4` to walk
+- Scans use one worker by default. Run `blooq check --threads 4` to walk
   directories and inspect files in parallel. You can use 1 to 32 workers.
 
 See the [benchmarks on six repositories](benchmarks/README.md) for timings
@@ -135,22 +146,17 @@ with the cache disabled, on repeat checks, and after editing one file.
 
 ## Install a local wheel
 
-You'll need Blood and Python with pip on macOS or Linux. The distribution is
-named `loq-blood` and installs the native `loq` command. A separate environment
-avoids collisions with a Rust installation.
+To try a local build before publishing, run these commands from the checkout.
 
 ```sh
 python3 -m pip wheel --no-deps . -w dist
 python3 -m venv .venv
-.venv/bin/python -m pip install --no-index dist/*.whl
-. .venv/bin/activate
-loq --version
+.venv/bin/python -m pip install --no-index dist/blooq-*.whl
+.venv/bin/blooq --version
 ```
 
 The [pre-commit hook](.pre-commit-hooks.yaml) builds from source with the same
-backend, so you'll need Blood when you install the hook. CI builds and
-tests local wheels on macOS and Linux. It skips Windows and doesn't publish
-to PyPI.
+backend, so you'll need Blood when you install the hook.
 
 ## Test and contribute
 
@@ -162,6 +168,6 @@ Python 3 installed.
 ```
 
 This builds the CLI, runs the native Blood tests, checks this repository
-with loq, and runs the CLI tests in temporary projects. The
+with blooq, and runs the CLI tests in temporary projects. The
 [contributor guide](CONTRIBUTING.md) maps the source tree and explains
 how to run individual tests and the optional Rust compatibility suite.

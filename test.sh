@@ -11,4 +11,4 @@ blood=${BLOOD:-blood}
 "$blood" lint
 "$blood" test
 ./run.sh check --no-cache .
-LOQ_BLOOD="$PWD/loq" python3 -m unittest discover -s tests -v
+LOQ_BLOOD="$PWD/blooq" python3 -m unittest discover -s tests -v

@@ -82,7 +82,7 @@ contributes to the gap.
 * We compared release builds of
   [Rust loq 0.2.0](https://github.com/jakekaplan/loq/tree/b20f9da53d771af3e3a767b64c2d6f25e1bd4c75),
   built with Rust 1.99.1, and
-  [Blood loq 0.1.0](https://github.com/jakekaplan/loq-blood/tree/599c79f9204df0fd2189ec6cdfb1dddff02d032b),
+  [blooq 0.1.0](https://github.com/jakekaplan/blooq/tree/599c79f9204df0fd2189ec6cdfb1dddff02d032b),
   built with Blood 0.0.19.
 * Scans used the default 500-line limit.
 * Before timing, the [harness](../scripts/bench_repos.py) compares exit status
@@ -119,7 +119,7 @@ downloaded trees, omit `--fetch`.
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 blood pkg fetch
-blood build -o ./loq
+blood build -o ./blooq
 cargo build --release --locked -p loq --manifest-path ../loq/Cargo.toml --target-dir .blood/rust-target
 export LOQ_RUST="$PWD/.blood/rust-target/release/loq"
 python3 scripts/bench_repos.py --fetch --one-edit --runs 5
@@ -129,7 +129,7 @@ python3 scripts/bench_repos.py --parity --runs 5
 The scripts write `.blood/one-edit.json` and `.blood/parity.json`.
 
 For historical results, see the
-[earlier check-only experiment](https://github.com/jakekaplan/loq-blood/blob/45167807839e6eadb98e5f5a5113bd58d15d1088/benchmarks/README.md).
+[earlier check-only experiment](https://github.com/jakekaplan/blooq/blob/45167807839e6eadb98e5f5a5113bd58d15d1088/benchmarks/README.md).
 It documents the [prototype patch](parallel.patch),
 [full-tree results](timings.json) and
 [single-file results](readme-timings.json). Only apply that patch at the revision

@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RUST = Path(os.environ.get("LOQ_SOURCE", ROOT.parent / "loq")).resolve()
-BINARY = Path(os.environ.get("LOQ_BLOOD", ROOT / ("loq.exe" if os.name == "nt" else "loq")))
+BINARY = Path(os.environ.get("LOQ_BLOOD", ROOT / ("blooq.exe" if os.name == "nt" else "blooq")))
 TARGET = ROOT / ".blood" / "upstream-target"
 
 

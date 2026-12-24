@@ -3,7 +3,7 @@ namespace loq
 pub const HELP: str = """
 Check files against line limits and estimated token budgets.
 
-Usage: loq [OPTIONS] [COMMAND]
+Usage: blooq [OPTIONS] [COMMAND]
 
 Commands:
   check      Check files or directories (default)
@@ -17,7 +17,7 @@ Options:
   -h, --help     Show help for this command
   -V, --version  Show the version
 
-Run loq check --help for path, Git, cache, and output options.
+Run blooq check --help for path, Git, cache, and output options.
 """
 
 @derive(cli.Command, Copy)
@@ -67,7 +67,7 @@ pub fn dispatch(argv: Vec<str>) -> u8
     while i < argv.len() && (argv[i] == "-v" || argv[i] == "--verbose") { i += 1 }
     let cmd = argv.get(i) ?? ""
     if cmd == "--version" || cmd == "-V" {
-        std.sys.Stdio.write_out("loq $VERSION\n")?
+        std.sys.Stdio.write_out("blooq $VERSION\n")?
         return 0
     }
     if cmd == "help" && i + 1 < argv.len() {
@@ -86,16 +86,16 @@ pub fn dispatch(argv: Vec<str>) -> u8
         let rest = argv.slice(i + 1, argv.len())
         let cwd = std.sys.Fs.resolve(".")?
         if cmd == "init" {
-            let _ = cli.parse_versioned<InitArgs>("loq init", VERSION, rest)?
+            let _ = cli.parse_versioned<InitArgs>("blooq init", VERSION, rest)?
             init_config(cwd)?
             std.sys.Stdio.write_out("✔ Created loq.toml\n")?
             return 0
         }
         let req = if cmd == "relax" {
-            let opts = cli.parse_versioned<RelaxArgs>("loq relax", VERSION, relax_args(rest))?
+            let opts = cli.parse_versioned<RelaxArgs>("blooq relax", VERSION, relax_args(rest))?
             Request { action: .Relax, extra: opts.extra, paths: opts.files }
         } else {
-            let opts = cli.parse_versioned<ThresholdArgs>("loq $cmd", VERSION, rest)?
+            let opts = cli.parse_versioned<ThresholdArgs>("blooq $cmd", VERSION, rest)?
             let action: Action = if cmd == "baseline" { .Baseline } else { .Tighten }
             Request { action, threshold: opts.threshold }
         }
@@ -103,6 +103,6 @@ pub fn dispatch(argv: Vec<str>) -> u8
         std.sys.Stdio.write_out(output)?
         return 0
     }
-    let check = cli.parse_versioned<Check>("loq check", VERSION, arguments(argv))?
+    let check = cli.parse_versioned<Check>("blooq check", VERSION, arguments(argv))?
     run(check)?
 }
